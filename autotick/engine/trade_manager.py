@@ -58,6 +58,7 @@ class TradeManager:
             OrderStatus.EXPIRED,
         },
         OrderStatus.OPEN: {
+            OrderStatus.REJECTED,
             OrderStatus.PARTIAL,
             OrderStatus.FILLED,
             OrderStatus.CANCELLED,
@@ -95,7 +96,14 @@ class TradeManager:
     def create_order(self, order: Order) -> Order:
         validated = self.update_order_state(order, OrderStatus.VALIDATED)
         original_id = validated.order_id
-        provider_order = self.execution.place_order(validated)
+        provider_order = self.execution.place_order(replace(validated))
+        if provider_order.status == OrderStatus.REJECTED:
+            if provider_order.order_id != original_id:
+                self._orders.pop(original_id, None)
+            return self.update_order_state(
+                replace(provider_order, status=OrderStatus.VALIDATED),
+                OrderStatus.REJECTED,
+            )
         if provider_order.order_id != original_id:
             self._orders.pop(original_id, None)
         submitted = self.update_order_state(
@@ -308,7 +316,7 @@ class TradeManager:
             current = pending.get(broker_order.order_id)
             if current is None:
                 continue
-            if current.status == broker_order.status:
+            if current.status == broker_order.status and self._filled_quantity(broker_order) <= self._filled_quantity(current):
                 continue
             price = broker_order.price or current.price
             changed.append(
