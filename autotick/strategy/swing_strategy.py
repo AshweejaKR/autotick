@@ -13,6 +13,7 @@ import csv
 import math
 import os
 import re
+from time import monotonic
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -123,6 +124,7 @@ class SwingStrategy(Strategy):
         super().__init__()
         self.csv_file = Path(csv_file)
         self.trigger_price: float | None = None
+        self._last_trigger_log = float('-inf')
 
     def on_initial_setup(self) -> None:
         if self.context is None:
@@ -142,12 +144,13 @@ class SwingStrategy(Strategy):
             return None
         if tick.ltp <= self.trigger_price:
             return None
-        logger.warning(
-            "SWING ENTRY TRIGGER symbol=%s ltp=%.2f trigger_price=%.2f",
-            tick.symbol,
-            tick.ltp,
-            self.trigger_price,
-        )
+        now = monotonic()
+        if now - self._last_trigger_log >= 300:
+            self._last_trigger_log = now
+            logger.warning(
+                "SWING ENTRY TRIGGER symbol=%s ltp=%.2f trigger_price=%.2f",
+                tick.symbol, tick.ltp, self.trigger_price,
+            )
         return Signal(
             symbol=tick.symbol,
             exchange=tick.exchange,
