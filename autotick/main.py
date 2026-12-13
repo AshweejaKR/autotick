@@ -218,7 +218,7 @@ def _reconcile_orders(trades: TradeManager, entered: set[str]) -> None:
     failed = {OrderStatus.REJECTED, OrderStatus.CANCELLED, OrderStatus.EXPIRED}
     for order in trades.reconcile_orders():
         if order.intent == OrderIntent.ENTRY and order.status in failed:
-            entered.discard(order.symbol)
+            entered.add(order.symbol)  # Failed entry requires a new session/review.
 
 
 def _remove_closed_swing_symbols(
@@ -643,9 +643,8 @@ def _process_symbols(
         )
         if signal.price is None or not risk.can_trade(signal.price, margin_aware):
             logger.debug(
-                "Order blocked by risk limits: %s price=%s",
-                symbol,
-                signal.price,
+                "Order blocked by risk limits: %s price=%s capital=%s kill_switch=%s trade_count=%s",
+                symbol, signal.price, risk.capital, risk.kill_switch, risk.trade_count,
             )
             continue
 
@@ -656,8 +655,7 @@ def _process_symbols(
             position_type,
             margin_aware,
         )
-        if order.status != OrderStatus.REJECTED:
-            entered.add(symbol)
+        entered.add(symbol)  # Do not retry confirmed rejection in this session.
         if order.status == OrderStatus.FILLED:
             exit_prices = trades.get_exit_prices(symbol, tick.exchange)
             if exit_prices is None:
