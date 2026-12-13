@@ -54,9 +54,9 @@ class RiskManager:
         risk_per_unit = price * self.stoploss_pct / 100
         if margin_aware:
             if self.quantity is not None:
-                return int(self.quantity)
+                return max(0, min(self.quantity, int(risk_amount / risk_per_unit)))
             if self.max_position_value is not None:
-                return int(trade_capital / price)
+                return max(0, min(int(trade_capital / price), int(risk_amount / risk_per_unit)))
             return int(risk_amount / risk_per_unit)
         elif self.max_position_value is not None:
             quantity_limit = int(trade_capital / price)
