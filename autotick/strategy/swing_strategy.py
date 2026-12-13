@@ -85,6 +85,50 @@ def _append_swing_symbols(path: Path, additions: dict[str, float]) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def remove_filled_swing_symbols(
+    csv_file: str | Path, symbols: set[str],
+) -> set[str]:
+    """Remove confirmed entries atomically; retain other rows and extra columns."""
+    if not symbols:
+        return set()
+    path = Path(csv_file)
+    before = path.stat()
+    watchlist = _read_swing_watchlist(path)
+    removed = set(watchlist) & {symbol.strip().upper() for symbol in symbols}
+    if not removed:
+        return set()
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.reader(stream)
+        header = next(reader)
+        index = [name.strip() for name in header].index("symbol")
+        rows = [
+            row for row in reader
+            if len(row) <= index or row[index].strip().upper() not in removed
+        ]
+    stream = NamedTemporaryFile(
+        mode="w", newline="", encoding="utf-8", dir=path.parent,
+        prefix=f".{path.name}.", suffix=".tmp", delete=False,
+    )
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            writer = csv.writer(stream)
+            writer.writerow(header)
+            writer.writerows(rows)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, before.st_mode & 0o777)
+        current = path.stat()
+        if (current.st_ino, current.st_size, current.st_mtime_ns) != (
+            before.st_ino, before.st_size, before.st_mtime_ns
+        ):
+            raise OSError("Swing watchlist changed during removal")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return removed
+
+
 def load_swing_watchlist(
     csv_file: str | Path, *, import_pending: bool = False,
 ) -> dict[str, float]:

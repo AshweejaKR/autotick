@@ -65,3 +65,7 @@
 
 - [Architecture and implementation guide](ARCHITECTURE_IMPLEMENTATION_GUIDE.txt)
 - [Paper soak runbook](PAPER_SOAK_RUNBOOK.md)
+
+## December maintenance branch
+
+See [DECEMBER_MAINTENANCE_TODO.md](DECEMBER_MAINTENANCE_TODO.md) for TODO-01–19, implementation status, Live watchlist consumption, and remaining verification gates. The maintenance branch is not approved for deployment; Phase 33 remains pending.

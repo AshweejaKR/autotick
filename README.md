@@ -83,6 +83,15 @@ or failed save stops startup and keeps that source file. Earlier successful
 imports remain saved. Saves use an atomic replacement; if source deletion fails,
 restart safely ignores already-added symbols and retries deletion.
 
+## Live watchlist consumption
+
+With persistence enabled, fully filled managed BUY entries are removed from the
+pending CSV after state is saved. Active positions remain monitored independently.
+Rejected, submitted and partial entries remain. Paper, Backtest and Replay do
+not consume the Live CSV. Use timestamped imports and one runner per watchlist.
+See [December maintenance backlog](DECEMBER_MAINTENANCE_TODO.md) for limitations
+and verification status.
+
 ## Swing watchlist builder (Windows)
 
 Install once from the repository folder:

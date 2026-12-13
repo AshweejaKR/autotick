@@ -51,7 +51,9 @@ from autotick.strategy.base import Strategy
 from autotick.strategy.context import StrategyContext
 from autotick.strategy.mcx_goldpetal_orb import MCXGoldPetalORBStrategy
 from autotick.strategy.simple_strategy import SimpleStrategy
-from autotick.strategy.swing_strategy import SwingStrategy, load_swing_watchlist
+from autotick.strategy.swing_strategy import (
+    SwingStrategy, load_swing_watchlist, remove_filled_swing_symbols,
+)
 from autotick.utils.logger import configure_logging, get_logger, log_call
 
 logger = get_logger(__name__)
@@ -245,15 +247,63 @@ def _save_state(
     risk: RiskManager,
     trading_date: date,
     last_processed_at: datetime | None = None,
-) -> None:
-    """Save changed state and block new entries after a write failure."""
-    if persistence is None:
-        return
+) -> bool:
+    """Return whether state is durable (including an unchanged snapshot)."""
+    if persistence is None or persistence.failed:
+        return False
     try:
         persistence.save(trading_date, last_processed_at)
     except PersistenceError:
         risk.block_for_persistence_failure()
         logger.exception("State persistence failed; new entries blocked")
+        return False
+    return not persistence.failed
+
+
+def _consume_filled_swing_entries(
+    config: dict,
+    trades: TradeManager,
+    risk: RiskManager,
+    persistence: RecoveryManager | None,
+    trading_date: date,
+) -> set[str]:
+    """Consume live pending-entry rows only after confirmed managed fills are saved."""
+    if not _is_swing(config) or str(config["mode"]).lower() != "live":
+        return set()
+    if persistence is None or persistence.failed:
+        return set()
+    exchange = config["market"]["exchange"]
+    latest = {}
+    for order in trades.get_orders():
+        if order.exchange == exchange and order.intent == OrderIntent.ENTRY:
+            latest[order.symbol] = order
+    candidates = {
+        position.symbol
+        for position in trades.get_positions()
+        if position.exchange == exchange
+        and position.quantity > 0
+        and position.status in {PositionStatus.OPEN, PositionStatus.EXIT_PENDING}
+        and (order := latest.get(position.symbol)) is not None
+        and order.side == OrderSide.BUY
+        and order.status == OrderStatus.FILLED
+        and order.quantity > 0
+        and (order.filled_quantity or 0) >= order.quantity
+    }
+    if not candidates:
+        return set()
+    path = config["strategy_config"]["csv_file"]
+    try:
+        candidates.intersection_update(load_swing_watchlist(path))
+        if not candidates or not _save_state(persistence, risk, trading_date):
+            return set()
+        removed = remove_filled_swing_symbols(path, candidates)
+    except (OSError, ValueError):
+        risk.activate_kill_switch()
+        logger.exception("Swing watchlist consumption failed; new entries blocked")
+        return set()
+    if removed:
+        logger.info("Swing filled entries removed from CSV: %s", sorted(removed))
+    return removed
 
 
 def _square_off_if_due(
@@ -834,6 +884,10 @@ def _run_realtime(
                 logger.debug("_run_realtime balance=%s", balance)
                 risk.update(balance)
                 _reconcile_orders(trades, entered)
+                if swing_run:
+                    entered.update(_consume_filled_swing_entries(
+                        config, trades, risk, persistence, trading_date,
+                    ))
                 if _is_swing(config):
                     _remove_closed_swing_symbols(
                         providers,
@@ -860,6 +914,10 @@ def _run_realtime(
                     engine,
                     allow_entries,
                 )
+                if swing_run:
+                    entered.update(_consume_filled_swing_entries(
+                        config, trades, risk, persistence, trading_date,
+                    ))
                 _save_state(persistence, risk, trading_date)
         except BrokerError as exc:
             logger.debug("_run_realtime broker error=%s", type(exc).__name__)
@@ -893,6 +951,10 @@ def _run_realtime(
                     trades,
                     config["market"]["exchange"],
                 )
+            if swing_run:
+                entered.update(_consume_filled_swing_entries(
+                    config, trades, risk, persistence, trading_date,
+                ))
             _save_state(persistence, risk, trading_date)
             logger.debug(
                 "_run_realtime recovery completed blocked=%s entered=%s",
@@ -1115,6 +1177,10 @@ def _run_providers(
                 providers.market_data.subscribe(recovered_symbols)
                 symbols[:] = sorted(set(symbols) | set(recovered_symbols))
         persistence_ready = persistence is not None
+        if _is_swing(config):
+            _consume_filled_swing_entries(
+                config, trades, risk, persistence, runtime_date,
+            )
         if mode in {"backtest", "replay"}:
             logger.debug("_run_providers entering historical runner")
             runtime_date = _run_historical(
