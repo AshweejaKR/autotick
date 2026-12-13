@@ -17,7 +17,7 @@ from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, Or
 from autotick.models.position import Position, PositionType
 from autotick.models.trade import Trade
 from autotick.providers.brokers.angelone.session import AngelOneSession
-from autotick.providers.session_pool import BrokerConnectionError
+from autotick.providers.session_pool import BrokerConnectionError, BrokerWriteUncertainError
 from autotick.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -64,16 +64,17 @@ class AngelOneExecutionProvider(ExecutionProvider):
             else None
         )
         if not order_id:
-            order.status = OrderStatus.REJECTED
+            if not isinstance(response, dict) or response.get("status") is not False or not response.get("errorcode"):
+                raise BrokerWriteUncertainError("AngelOne placement response lacks confirmed outcome")
+            code = str(response["errorcode"])
+            safe_code = code if re.fullmatch(r"[A-Za-z0-9_-]{1,32}", code) else "UNKNOWN"
+            reason = "Exchange cautionary listing" if safe_code == "AB4036" else "Broker rejected placement"
             logger.error(
-                "AngelOne order rejected side=%s symbol=%s qty=%s",
-                order.side.value,
-                order.symbol,
-                order.quantity,
+                "AngelOne order rejected side=%s symbol=%s qty=%s code=%s reason=%s",
+                order.side.value, order.symbol, order.quantity, safe_code, reason,
             )
-            return order
-        order.order_id = str(order_id)
-        order.status = OrderStatus.SUBMITTED
+            return replace(order, status=OrderStatus.REJECTED)
+        order = replace(order, order_id=str(order_id), status=OrderStatus.SUBMITTED)
         logger.done(
             "AngelOne order accepted broker_order_id=%s side=%s symbol=%s qty=%s",
             order.order_id,
