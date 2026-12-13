@@ -139,6 +139,7 @@ def test_swing_heartbeat_is_throttled_and_reuses_ticks(monkeypatch):
     trades = Mock()
     trades.get_exit_prices.return_value = None
     trades.get_position.return_value = None
+    trades.monitor_exit.return_value = None
     trades.has_active_trade.return_value = False
     risk = SimpleNamespace(trailing_enabled=False)
     config = {

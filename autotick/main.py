@@ -249,7 +249,7 @@ def _save_state(
     last_processed_at: datetime | None = None,
 ) -> bool:
     """Return whether state is durable (including an unchanged snapshot)."""
-    if persistence is None or persistence.failed:
+    if persistence is None or getattr(persistence, "failed", False):
         return False
     try:
         persistence.save(trading_date, last_processed_at)
@@ -257,7 +257,7 @@ def _save_state(
         risk.block_for_persistence_failure()
         logger.exception("State persistence failed; new entries blocked")
         return False
-    return not persistence.failed
+    return not getattr(persistence, "failed", False)
 
 
 def _consume_filled_swing_entries(
@@ -268,9 +268,9 @@ def _consume_filled_swing_entries(
     trading_date: date,
 ) -> set[str]:
     """Consume live pending-entry rows only after confirmed managed fills are saved."""
-    if not _is_swing(config) or str(config["mode"]).lower() != "live":
+    if persistence is None or getattr(persistence, "failed", False):
         return set()
-    if persistence is None or persistence.failed:
+    if not _is_swing(config) or str(config.get("mode", "")).lower() != "live":
         return set()
     exchange = config["market"]["exchange"]
     latest = {}

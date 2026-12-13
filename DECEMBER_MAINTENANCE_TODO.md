@@ -50,3 +50,7 @@ Implementation status reflects branch review and prior maintenance report; no pa
 ## Verification gate
 
 Run `python -m pytest -q`, including `tests/test_swing_watchlist_consumption.py`. Verify state save before CSV replacement, partial/rejected retention, restart cleanup, independent subscriptions, non-Live isolation, disk failure and empty header. Add end-to-end tests for actual runner lifecycle and restart after interruption. Complete remaining items and five-day Paper soak before approval. No automatic merge, live order, or EC2 deployment.
+
+### CI notes
+
+The pre-consumption branch had 122 passing and two failing tests (margin-aware sizing expectation and incomplete heartbeat mock). The initial consumption commit ran 140 tests: 133 passed, seven failed, including five integration compatibility regressions. Follow-up restores compatibility with the persistence test double and minimal runner configs, corrects the risk-cap test to assert both independent caps, and gives the no-position heartbeat mock an explicit no-exit result. Verify the follow-up commit's CI before merging.

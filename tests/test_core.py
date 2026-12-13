@@ -141,7 +141,11 @@ def test_margin_aware_risk_honors_max_position_value(make_config) -> None:
     config["trade"].pop("quantity")
     risk = RiskManager(config)
 
-    assert risk.position_size(100, margin_aware=True) == 50
+    # 1% of the 5,000 allocation / 2 per share risk = 25 shares.
+    assert risk.position_size(100, margin_aware=True) == 25
+    # When risk permits more, the maximum position value still caps at 50.
+    config["risk"]["risk_per_trade_pct"] = 10
+    assert RiskManager(config).position_size(100, margin_aware=True) == 50
 
 
 def test_trading_engine_dispatches_signal() -> None:
