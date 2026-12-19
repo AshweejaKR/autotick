@@ -17,7 +17,7 @@ Run Paper mode for five complete market days. Paper uses real broker market data
 
 1. Confirm `mode: paper`; packaged default.yaml is Live NSE delivery swing.
 2. Confirm latest GitHub pytest CI is passing.
-3. Keep persistence, reconnect, reports, logging, and `only_market_hours` enabled.
+3. Keep persistence, reconnect, reports, logging, and `only_market_hours` enabled. Keep `logging.broker_api.mode: production` on EC2; share only sanitized production logs.
 4. Keep `reports.enabled: true` so trade, summary, and audit CSVs are saved.
 5. Keep the prior SQLite state. Do not delete it between soak days.
 6. Use normal AutoTick Paper mode; no simulated control-panel settings are required.

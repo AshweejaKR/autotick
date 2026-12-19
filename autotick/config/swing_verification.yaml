@@ -70,3 +70,6 @@ logging:
   level: DEBUG
   log_file: "../../logs/swing_verification.log"
   timestamp: true
+  broker_api:
+    mode: production
+    enabled: true

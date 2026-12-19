@@ -66,7 +66,12 @@ class SessionPool:
         """Logout and remove one broker session."""
         session = self._sessions.pop(self._key(broker), None)
         if session is not None:
-            session.logout()
+            try:
+                session.logout()
+            finally:
+                close = getattr(session, "close_api_log", None)
+                if close is not None:
+                    close()
 
     def close_all(self) -> None:
         """Logout and remove all broker sessions."""

@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from autotick.interfaces.market_data import MarketDataProvider
 from autotick.models.market import ContractInfo, MarketBar, MarketTick
 from autotick.providers.brokers.angelone.session import AngelOneSession
+from autotick.providers.brokers.angelone.api_audit import audit_errors
 
 
 class AngelOneMarketDataProvider(MarketDataProvider):
@@ -60,6 +61,7 @@ class AngelOneMarketDataProvider(MarketDataProvider):
         self._subscriptions.clear()
         self.subscribe(sorted(self._desired_subscriptions))
 
+    @audit_errors
     def get_tick(self, symbol: str) -> MarketTick | None:
         trading_symbol, token = self.session.get_instrument(symbol, self.exchange)
         response = self.session.call(
@@ -83,6 +85,7 @@ class AngelOneMarketDataProvider(MarketDataProvider):
     def get_contract(self, symbol: str) -> ContractInfo | None:
         return self.session.get_contract(symbol, self.exchange)
 
+    @audit_errors
     def get_bars(
         self,
         symbol: str,

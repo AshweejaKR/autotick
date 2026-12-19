@@ -17,6 +17,7 @@ from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, Or
 from autotick.models.position import Position, PositionType
 from autotick.models.trade import Trade
 from autotick.providers.brokers.angelone.session import AngelOneSession
+from autotick.providers.brokers.angelone.api_audit import audit_errors
 from autotick.providers.session_pool import BrokerConnectionError, BrokerWriteUncertainError
 from autotick.utils.logger import get_logger
 
@@ -31,6 +32,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
     def __init__(self, session: AngelOneSession) -> None:
         self.session = session
 
+    @audit_errors
     def place_order(self, order: Order) -> Order:
         if order.intent == OrderIntent.ENTRY:
             if self._is_unsupported_delivery_short(order):
@@ -84,6 +86,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
         )
         return order
 
+    @audit_errors
     def modify_order(self, order: Order) -> Order:
         params = self._order_params(order)
         params["orderid"] = order.order_id
@@ -92,6 +95,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
             order.status = OrderStatus.SUBMITTED
         return order
 
+    @audit_errors
     def cancel_order(self, order_id: str) -> bool:
         response = self.session.call_once(
             self.session.client.cancelOrder,
@@ -114,24 +118,28 @@ class AngelOneExecutionProvider(ExecutionProvider):
         order = self.get_order(order_id)
         return order.status if order else None
 
+    @audit_errors
     def get_orders(self) -> list[Order]:
         return [
             self._to_order(item)
             for item in self._read_data(self.session.client.orderBook, "order book")
         ]
 
+    @audit_errors
     def get_positions(self) -> list[Position]:
         return [
             self._to_position(item)
             for item in self._read_data(self.session.client.position, "positions")
         ]
 
+    @audit_errors
     def get_holdings(self) -> list[Position]:
         return [
             self._to_position(item)
             for item in self._read_data(self.session.client.holding, "holdings")
         ]
 
+    @audit_errors
     def get_trades(self) -> list[Trade]:
         return [
             self._to_trade(item)
@@ -203,6 +211,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
         )
         return replace(order, quantity=0)
 
+    @audit_errors
     def _entry_requirement(self, order: Order, quantity: int) -> float:
         trading_symbol, token = self.session.get_instrument(order.symbol, order.exchange)
         product = self._product_type(order)
@@ -242,6 +251,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
         )
         return margin_required + self._charge_amount(charges)
 
+    @audit_errors
     def _available_margin(self) -> float:
         response = self.session.call(self.session.client.rmsLimit)
         if not isinstance(response, dict) or response.get("status") is not True:
@@ -328,6 +338,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
             filled_quantity=cls._filled_quantity(item, status),
         )
 
+    @audit_errors
     def _read_data(self, operation, name: str) -> list[dict]:
         response = self.session.call(operation)
         if not isinstance(response, dict) or response.get("status") is not True:

@@ -72,3 +72,18 @@ logging:
   level: INFO
   log_file: "logs/autotick.log"
   timestamp: true
+  broker_api:
+    mode: production
+    enabled: true
+    ltp_every: 50
+    default_interval_s: 300
+    intervals_s:
+      orderBook: 60
+      tradeBook: 60
+      getCandleData: 300
+      searchScrip: 300
+      getProfile: 900
+    max_bytes: 20971520
+    backup_count: 5
+    debug_retention_days: 3
+    debug_max_body_bytes: 0

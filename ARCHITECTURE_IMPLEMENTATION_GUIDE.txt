@@ -203,6 +203,11 @@ CONFIGURATION
 - trade.expiry_exit.contracts maps exact uppercase derivative symbols to quoted YYYY-MM-DD dates; broker metadata takes priority. Backtest/Replay require configured dates for positional derivatives. Unknown expiry blocks entries and triggers a critical alert and kill switch for an open position.
 - expiry cutoff time must fall inside configured market hours; session.closed_dates must include exchange holidays.
 - default logging uses INFO and timestamped log filenames.
+- logging.broker_api configures one separate production or local_debug API file.
+- production masks credentials and samples LTP/other reads; failures always log.
+- local_debug captures actual HTTP credentials; explicit AUTOTICK_ENV=local/test
+  and non-Live mode required. Never transfer debug logs to EC2 or share them.
+- see BROKER_API_LOGGING.md for endpoints, intervals and configuration.
 - old simulated control-panel flags are not part of current configuration.
 
 SWING STRATEGY

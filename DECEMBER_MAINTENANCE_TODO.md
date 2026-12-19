@@ -27,13 +27,17 @@ Implementation status reflects branch review and prior maintenance report; no pa
 | 10 | Independent position monitoring | Existing recovery and subscription union retained; regression coverage added, execution pending |
 | 11 | Repeated trigger warnings | Five-minute throttle implemented; verify per symbol |
 | 12 | Risk block logging | Partial; include reason, available/required funds and quantity with throttling |
-| 13 | Broker error logging | Partial; verify sanitized error code/message |
+| 13 | Broker error logging | Separate API log implemented; all failures recorded, production sampling, local raw debug; offline regression coverage |
 | 14 | Reconciled fill logging | Pending: log actual quantity, execution price, status and order ID |
 | 15 | Endpoint rate limits | Pending: per-endpoint budgets, bounded read backoff and timeout tests |
 | 16 | Batch quotes | Pending: validate broker-supported batch LTP, fallback and stale quote handling |
-| 17 | Credential redaction | Pending: sanitize SDK and application logs; rotate previously exposed key |
+| 17 | Credential redaction | Production API/app log masking and SDK duplicate suppression implemented; rotate previously exposed key manually; raw debug specifically approved and local-only |
 | 18 | Position heartbeat | Pending: pending entries vs active positions, entry/SL/TSL/P&L |
 | 19 | ATR protection | Review pending; initial trailing stop may be below entry; do not silently change parameters |
+
+## Broker API diagnostic logging
+
+See [BROKER_API_LOGGING.md](BROKER_API_LOGGING.md) for rules, local-only raw credential capture, and configuration. No real broker calls or EC2 deployment for testing.
 
 ## Watchlist lifecycle
 

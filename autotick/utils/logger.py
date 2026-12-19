@@ -28,6 +28,8 @@ from typing import Any, Callable, TypeVar, cast
 
 import pendulum as pdlm
 
+from autotick.utils.broker_redaction import redact_text
+
 
 DEFAULT_LOG_DIR = Path("logs")
 DEFAULT_TIMEZONE = "Asia/Kolkata"
@@ -68,7 +70,12 @@ class ExcludeConsoleOnlyFilter(logging.Filter):
         return not getattr(record, "console_only", False)
 
 
-class ColorFormatter(logging.Formatter):
+class SafeFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_text(super().format(record))
+
+
+class ColorFormatter(SafeFormatter):
     """Color user-facing console levels while keeping file logs plain."""
 
     def format(self, record: logging.LogRecord) -> str:
@@ -140,7 +147,7 @@ def configure_logging(
     # Prevent duplicate output if configuration is repeated.
     root_logger.handlers.clear()
 
-    formatter = logging.Formatter(
+    formatter = SafeFormatter(
         fmt=DEFAULT_LOG_FORMAT,
         datefmt=DEFAULT_DATE_FORMAT,
     )

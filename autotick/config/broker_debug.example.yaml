@@ -1,0 +1,91 @@
+# Local Paper debugging only. Contains no credentials.
+# Copy to broker_debug.local.yaml, set AUTOTICK_ENV=local, keep logs private.
+mode: paper
+broker: angelone
+strategy: swing
+
+market:
+  symbols: []  # Add NSE cash symbols to swing_watchlist.csv
+  exchange: NSE
+
+capital: 100000
+
+strategy_config:
+  csv_file: "swing_watchlist.csv"
+
+trade:
+  max_position_value: 5000
+  position_type: POSITIONAL
+
+simulated:
+  margin_pct: 100
+
+risk:
+  max_loss: -5000
+  max_trades_per_day: 5
+  risk_per_trade_pct: 8
+  stoploss_pct: 7.5
+  target_pct: 10
+  trailing_activation_pct: 3.5
+  trailing_atr_period: 14
+  trailing_atr_interval: 1d
+  trailing_atr_multiplier: 2.5
+
+engine:
+  loop_sleep_s: 20
+
+reconnect:
+  enabled: true
+  initial_delay_s: 1
+  max_delay_s: 60
+  auth_max_attempts: 3
+
+session:
+  schedule_type: DAILY
+  timezone: Asia/Kolkata
+  trading_days: [MON, TUE, WED, THU, FRI]
+  closed_dates: []
+  market_start: "09:15"
+  market_end: "15:30"
+  only_market_hours: true
+  startup_wait_minutes: 30
+  replay_speed: 1.0
+
+backtest:
+  csv:
+    enabled: false
+    data_file: ""
+
+broker_config:
+  angelone:
+    credentials_file: "angelone_keys.env"
+
+persistence:
+  enabled: true
+  state_path: "state/swing_debug.db"
+
+reports:
+  enabled: true
+  user_id: ""
+  output_dir: "reports/debug"
+
+logging:
+  enabled: true
+  level: DEBUG
+  log_file: "logs/autotick_debug.log"
+  timestamp: true
+  broker_api:
+    mode: local_debug
+    enabled: true
+    ltp_every: 50
+    default_interval_s: 300
+    intervals_s:
+      orderBook: 60
+      tradeBook: 60
+      getCandleData: 300
+      searchScrip: 300
+      getProfile: 900
+    max_bytes: 20971520
+    backup_count: 5
+    debug_retention_days: 3
+    debug_max_body_bytes: 0

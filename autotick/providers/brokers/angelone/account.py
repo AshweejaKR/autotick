@@ -10,6 +10,7 @@ from __future__ import annotations
 from autotick.interfaces.account import AccountProvider
 from autotick.models.account import Account
 from autotick.providers.brokers.angelone.session import AngelOneSession
+from autotick.providers.brokers.angelone.api_audit import audit_errors
 from autotick.providers.session_pool import (
     BrokerAuthenticationError,
     BrokerConnectionError,
@@ -38,6 +39,7 @@ class AngelOneAccountProvider(AccountProvider):
     def get_buying_power(self) -> float:
         return self._rms_value("availablecash")
 
+    @audit_errors
     def get_profile(self) -> Account:
         if not self.session.refresh_token:
             raise BrokerAuthenticationError("AngelOne session is not connected")
@@ -64,9 +66,11 @@ class AngelOneAccountProvider(AccountProvider):
             phone=self._text(profile.get("mobileno")),
         )
 
+    @audit_errors
     def _rms_value(self, key: str) -> float:
         return float(self._rms_data().get(key, 0.0))
 
+    @audit_errors
     def _rms_data(self) -> dict:
         response = self.session.call(self.session.client.rmsLimit) or {}
         if not response.get("status"):

@@ -22,6 +22,8 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from zoneinfo import ZoneInfo
 
 from autotick.providers.brokers.angelone.session import AngelOneSession
+from autotick.utils.logger import configure_logging
+from autotick.utils.broker_redaction import redact_text
 
 
 def positive_price(value, name):
@@ -161,7 +163,7 @@ class WatchlistWindow:
                 done(future.result())
             except Exception as exc:
                 self.status.set("Failed; correct the input and retry.")
-                messagebox.showerror("Watchlist", str(exc))
+                messagebox.showerror("Watchlist", redact_text(exc))
             self.controls()
 
         self.root.after(100, poll)
@@ -173,8 +175,12 @@ class WatchlistWindow:
 
         def connect():
             session = AngelOneSession(path)
-            session.login()
-            return session
+            try:
+                session.login()
+                return session
+            except BaseException:
+                session.close_api_log()
+                raise
 
         def connected(session):
             self.session = session
@@ -266,6 +272,7 @@ class WatchlistWindow:
 
 
 def main():
+    configure_logging(timestamp=True)
     root = tk.Tk()
     window = WatchlistWindow(root)
     try:
@@ -276,6 +283,8 @@ def main():
                 window.session.logout()
             except Exception:
                 pass
+            finally:
+                window.session.close_api_log()
 
 
 if __name__ == "__main__":

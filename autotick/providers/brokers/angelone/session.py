@@ -8,12 +8,17 @@ Created on Mon Aug 24 19:56:33 2026
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from time import monotonic, sleep
 from typing import Any, Callable
 from urllib.request import urlopen
 
 from autotick.config.secrets import load_secrets
+from autotick.config.broker_api import BrokerApiSettings
+from autotick.providers.brokers.angelone.api_audit import BrokerApiAudit, audit_errors
+from autotick.providers.brokers.angelone.http_capture import record_download
+from autotick.utils.broker_redaction import remember_secret
 from autotick.models.market import ContractInfo
 from autotick.providers.session_pool import (
     BrokerAuthenticationError,
@@ -34,7 +39,8 @@ class AngelOneSession(BrokerSession):
         "OpenAPIScripMaster.json"
     )
 
-    def __init__(self, credentials_file: str | None = None) -> None:
+    def __init__(self, credentials_file: str | None = None, *,
+                 api_settings: BrokerApiSettings | None = None, trading_mode: str = "readonly") -> None:
         if not credentials_file:
             raise ValueError("credentials_file is required for AngelOne")
         keys = load_secrets(credentials_file)
@@ -42,13 +48,30 @@ class AngelOneSession(BrokerSession):
         self.client_id = keys["CLIENT_ID"]
         self.password = keys["PASSWORD"]
         self.totp_secret = keys["TOTP_SECRET"]
-        self.client = self._create_client(self.api_key)
+        for value in (self.api_key, self.client_id, self.password, self.totp_secret):
+            remember_secret(value)
+        self.api_audit = BrokerApiAudit(api_settings or BrokerApiSettings.standalone(),
+                                         trading_mode=trading_mode)
+        try:
+            self.client = self._create_client(self.api_key)
+        except BaseException:
+            self.api_audit.close()
+            raise
         self.refresh_token: str | None = None
         self._connected = False
         self._instruments: dict[tuple[str, str], tuple[str, str]] = {}
         self._contracts: dict[tuple[str, str], ContractInfo] | None = None
         self._contracts_retry_after = 0.0
         self._last_api_call = 0.0
+
+    def _invoke(self, func, *args, attempt=1, operation=None, **kwargs):
+        audit = getattr(self, "api_audit", None)
+        if audit is None:
+            return func(*args, **kwargs)
+        return audit.invoke(func, *args, attempt=attempt, operation=operation, **kwargs)
+
+    def close_api_log(self) -> None:
+        self.api_audit.close()
 
     def _throttle(self) -> None:
         wait = 1.0 - (monotonic() - self._last_api_call)
@@ -61,7 +84,7 @@ class AngelOneSession(BrokerSession):
         for attempt in range(1, retries + 1):
             self._throttle()
             try:
-                response = func(*args, **kwargs)
+                response = self._invoke(func, *args, attempt=attempt, **kwargs)
             except Exception as exc:
                 if self._is_auth_error(exc):
                     self._connected = False
@@ -70,7 +93,7 @@ class AngelOneSession(BrokerSession):
                     raise
                 if attempt == retries:
                     raise BrokerConnectionError("AngelOne read failed after retries") from exc
-                logger.warning("AngelOne read failed; retry %s/%s: %s", attempt, retries, exc)
+                logger.warning("AngelOne read failed; retry %s/%s: %s", attempt, retries, type(exc).__name__)
                 sleep(attempt)
                 continue
 
@@ -89,9 +112,12 @@ class AngelOneSession(BrokerSession):
 
     def call_once(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Call a broker write once with throttling and no automatic retry."""
+        audit = getattr(self, "api_audit", None)
+        if audit is not None and audit.settings.debug:
+            raise ValueError("Local debug prohibits real broker writes")
         self._throttle()
         try:
-            response = func(*args, **kwargs)
+            response = self._invoke(func, *args, **kwargs)
         except Exception as exc:
             if self._is_auth_error(exc):
                 self._connected = False
@@ -106,6 +132,7 @@ class AngelOneSession(BrokerSession):
             )
         return response
 
+    @audit_errors
     def login(self) -> None:
         if self._connected:
             return
@@ -114,7 +141,8 @@ class AngelOneSession(BrokerSession):
         try:
             self._throttle()
             totp = TOTP(self.totp_secret).now()
-            response = self.client.generateSession(self.client_id, self.password, totp)
+            remember_secret(totp)
+            response = self._invoke(self.client.generateSession, self.client_id, self.password, totp)
         except Exception as exc:
             self._raise_session_error(exc, "login")
         if not response or not response.get("status"):
@@ -132,18 +160,19 @@ class AngelOneSession(BrokerSession):
             return
         try:
             self._throttle()
-            self.client.terminateSession(self.client_id)
+            self._invoke(self.client.terminateSession, self.client_id)
         finally:
             self._connected = False
         logger.done("AngelOne logout completed")
 
+    @audit_errors
     def refresh(self) -> None:
         self._connected = False
         if not self.refresh_token:
             raise BrokerAuthenticationError("AngelOne refresh token is unavailable")
         try:
             self._throttle()
-            response = self.client.generateToken(self.refresh_token)
+            response = self._invoke(self.client.generateToken, self.refresh_token)
         except Exception as exc:
             self._raise_session_error(exc, "token refresh")
         if not response or not response.get("status"):
@@ -172,6 +201,7 @@ class AngelOneSession(BrokerSession):
     def is_connected(self) -> bool:
         return self._connected
 
+    @audit_errors
     def get_instrument(self, symbol: str, exchange: str) -> tuple[str, str]:
         key = (symbol.upper(), exchange.upper())
         if key in self._instruments:
@@ -211,10 +241,25 @@ class AngelOneSession(BrokerSession):
                 raise
         return self._contracts.get((trading_symbol.upper(), exchange.upper()))
 
+    @audit_errors
     def _load_contracts(self) -> dict[tuple[str, str], ContractInfo]:
+        def download():
+            try:
+                with urlopen(self._INSTRUMENT_MASTER_URL, timeout=20) as response:
+                    body = response.read()
+                    record_download(self._INSTRUMENT_MASTER_URL, response, body)
+                    return json.loads(body)
+            except OSError as exc:
+                # HTTPError carries a broker response; capture it before recovery.
+                if hasattr(exc, "read"):
+                    try:
+                        record_download(self._INSTRUMENT_MASTER_URL, exc, exc.read())
+                    except Exception:
+                        pass
+                raise
+
         try:
-            with urlopen(self._INSTRUMENT_MASTER_URL, timeout=20) as response:
-                payload = json.load(response)
+            payload = self._invoke(download, operation="instrumentMaster")
         except (OSError, ValueError, TypeError) as exc:
             raise BrokerConnectionError(
                 "AngelOne instrument master is temporarily unavailable"
@@ -295,6 +340,15 @@ class AngelOneSession(BrokerSession):
 
     @staticmethod
     def _create_client(api_key: str) -> Any:
+        # SmartAPI uses logzero directly, including a private file handler that
+        # prints credentials. Our scoped audit replaces that unsafe output.
+        import logzero
+        logzero.logger.disabled = True
+        logging.getLogger("SmartApi.smartConnect").disabled = True
         from SmartApi import SmartConnect
 
-        return SmartConnect(api_key=api_key)
+        try:
+            return SmartConnect(api_key=api_key)
+        finally:
+            logzero.logger.disabled = True
+            logzero.logfile(None)

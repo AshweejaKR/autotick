@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from autotick.engine.market_session import CalendarSessionManager
+from autotick.config.broker_api import BrokerApiSettings
 from autotick.interfaces.account import AccountProvider
 from autotick.interfaces.execution import ExecutionProvider
 from autotick.interfaces.market_data import MarketDataProvider
@@ -101,15 +102,19 @@ class ProviderFactory:
         if broker != "angelone":
             raise ValueError("Supported broker: angelone")
         broker_config = config["broker_config"][broker]
+        mode = config["mode"]
+        settings = BrokerApiSettings.from_config(config.get("logging", {}), mode)
         session = cls._session_pool.get_or_create(
             broker,
-            lambda: AngelOneSession(broker_config["credentials_file"]),
+            lambda: AngelOneSession(broker_config["credentials_file"], api_settings=settings, trading_mode=mode),
         )
+        if session.api_audit.settings != settings:
+            raise ValueError("Broker API logging profile cannot change during a session")
         return broker, session
 
     @classmethod
     def _create_live(cls, config: dict[str, Any]) -> ProviderBundle:
-        _, session = cls._broker_session(config)
+        _, session = cls._broker_session({**config, "mode": "live"})
         market_data = AngelOneMarketDataProvider(session, config["market"]["exchange"])
         account = AngelOneAccountProvider(session, float(config["capital"]))
         execution = AngelOneExecutionProvider(session)
@@ -119,7 +124,7 @@ class ProviderFactory:
 
     @classmethod
     def _create_paper(cls, config: dict[str, Any]) -> ProviderBundle:
-        _, session = cls._broker_session(config)
+        _, session = cls._broker_session({**config, "mode": "paper"})
         market_data = AngelOneMarketDataProvider(session, config["market"]["exchange"])
         return cls._simulated_bundle("paper", config, market_data, session)
 

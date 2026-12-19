@@ -12,7 +12,9 @@ dependencies = [
     "pendulum>=3.0",
     "PyYAML>=6.0",
     "pyotp>=2.9",
-    "smartapi-python",
+    "smartapi-python>=1.5.5,<2",
+    "logzero>=1.7",
+    "websocket-client>=1.6",
 ]
 
 [project.optional-dependencies]

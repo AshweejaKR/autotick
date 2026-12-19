@@ -1263,7 +1263,12 @@ def main(config_path: str | Path | None = None) -> None:
             type(providers.account).__name__,
             type(providers.execution).__name__,
         )
-        _run_providers(providers, config)
+        try:
+            _run_providers(providers, config)
+        finally:
+            if mode in {"live", "paper"}:
+                with suppress(Exception):
+                    ProviderFactory.close_broker_session(config["broker"])
     except KeyboardInterrupt:
         logger.done("AutoTick stopped by user")
     except Exception:

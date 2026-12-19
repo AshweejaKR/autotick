@@ -15,6 +15,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from autotick.config.secrets import load_secrets
+from autotick.config.broker_api import BrokerApiSettings
 
 
 class ConfigValidationError(ValueError):
@@ -409,6 +410,11 @@ def validate_config(config: dict[str, Any]) -> None:
     log_file = _require(logging_config, "log_file", "logging")
     if logging_enabled and (not isinstance(log_file, str) or not log_file.strip()):
         raise ConfigValidationError("logging.log_file must be a non-empty string when enabled")
+
+    try:
+        BrokerApiSettings.from_config(logging_config, mode)
+    except ValueError as exc:
+        raise ConfigValidationError(str(exc)) from exc
 
     if mode == "live":
         required_flags = (

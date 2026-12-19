@@ -31,6 +31,9 @@ from autotick.providers.brokers.simulated import (
     SimulatedSession,
 )
 from autotick.providers.session_pool import BrokerSession
+from autotick.config.broker_api import BrokerApiSettings
+from autotick.utils.broker_redaction import redact_text
+from autotick.utils.logger import configure_logging
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -54,7 +57,7 @@ def print_call(name: str, call: Callable[[], object]) -> object | None:
     try:
         value = call()
     except Exception as exc:
-        print(f"{name}: ERROR {type(exc).__name__}: {exc}")
+        print(f"{name}: ERROR {type(exc).__name__}: {redact_text(exc)}")
         return None
     print(f"{name}:", value)
     return value
@@ -156,7 +159,9 @@ def run_angelone() -> tuple[
     dict[tuple[str, str], list[MarketBar]],
 ]:
     print("..... AngelOne start .....")
-    session = AngelOneSession(str(CREDENTIALS_FILE))
+    session = AngelOneSession(str(CREDENTIALS_FILE),
+                              api_settings=BrokerApiSettings.standalone(readonly=not PLACE_LIVE_ORDERS),
+                              trading_mode="live" if PLACE_LIVE_ORDERS else "readonly")
     account = AngelOneAccountProvider(session)
     market_data = AngelOneMarketDataProvider(session, EXCHANGE)
     execution = AngelOneExecutionProvider(session)
@@ -167,7 +172,10 @@ def run_angelone() -> tuple[
         print_execution(execution, PLACE_LIVE_ORDERS)
         return ticks, bars
     finally:
-        disconnect(account, market_data, session)
+        try:
+            disconnect(account, market_data, session)
+        finally:
+            session.close_api_log()
         print("..... AngelOne end .....")
 
 
@@ -201,6 +209,7 @@ def run_simulated(
 
 
 def main() -> None:
+    configure_logging(timestamp=True)
     print("..... main start .....")
     ticks, bars = run_angelone()
     run_simulated(ticks, bars)

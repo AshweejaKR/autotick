@@ -37,7 +37,7 @@
 - AngelOne uses `availablecash`; positional cash-equity short entries are rejected.
 - Expiry exits use broker contract metadata first, then configured per-symbol dates; historical derivatives require configured dates when the policy is enabled.
 - Positional derivatives close at the configured cutoff before expiry; late entries are blocked and exits are audited as `EXPIRY_EXIT`.
-- Default logging is `INFO` with timestamped filenames; frequent strategy range messages are console-only and throttled.
+- Default logging is `INFO` with timestamped filenames; frequent strategy range messages are console-only and throttled. Separate broker API logs use exclusive production/local-debug profiles; see [broker API logging](BROKER_API_LOGGING.md).
 - Swing Live/Paper runs stop at `session.market_end` for DAILY schedules (15:30 IST by default), save state, and disconnect. Positional holdings remain open; restart before the next session. The close applies even when `only_market_hours` is false.
 - Live/Paper startup waits only during `session.startup_wait_minutes` before market open; otherwise it exits.
 - GitHub Actions runs pytest on push and pull request.

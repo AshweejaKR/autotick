@@ -175,3 +175,7 @@ angelone_keys.env
 
 # Local runtime swing watchlist
 swing_watchlist.csv
+
+# Private broker diagnostics (including rotated files and local overrides)
+broker_api_*.log*
+*.local.yaml

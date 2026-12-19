@@ -64,6 +64,16 @@ Manual provider check:
 - Normal CLI SIGNAL validation routes through `TradingEngine` + `EventDispatcher`; recovery/reconnect remains in the main runtime loop.
 - The old simulated desktop control panel and its config flags are removed.
 
+## Broker API logging
+
+One separate API file per broker session, independent of application log level.
+Production is the default: full sanitized records for order writes, positions,
+holdings, funds and margin; every 50th LTP success; other endpoints by interval.
+All errors and exceptions are recorded. Local debug captures every HTTP exchange
+including actual credentials, so it requires explicit local/test opt-in and is
+blocked for Live or real writes. **Never share local-debug logs.**
+See [Broker API logging](BROKER_API_LOGGING.md) for exact settings and Windows steps.
+
 ## Swing watchlist imports
 
 Place CSV files named `swing_watchlist_import_YYYYMMDD_HHMMSS.csv` in the same
