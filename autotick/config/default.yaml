@@ -1,6 +1,6 @@
 # Production defaults below. Local debug: set mode: paper, change the
 # marked paths/settings, and set AUTOTICK_ENV=local before running.
-# See BROKER_API_LOGGING.md. Never commit local-debug configuration changes.
+# See QUICK_START.md. Never commit local-debug configuration changes.
 mode: live  # Local debug: paper
 broker: angelone
 strategy: swing
