@@ -57,21 +57,37 @@ session. No extra requests are issued merely to produce logs.
 
 ## Local setup (Windows PowerShell)
 
-From the repository root, make a private configuration from the example.
-Ensure your local watchlist and credentials already exist; never overwrite them.
+Both profiles use the same `autotick/config/default.yaml`. No separate debug
+example or additional YAML file is required. Edit these existing settings
+locally; do not commit local-debug configuration changes:
 
-    Copy-Item autotick/config/broker_debug.example.yaml autotick/config/broker_debug.local.yaml
+| Setting | Production (default) | Local debug |
+| --- | --- | --- |
+| `mode` (trading) | `live` (or `paper`) | `paper` |
+| `logging.broker_api.mode` | `production` | `local_debug` |
+| `persistence.state_path` | `state/swing_default.db` | `state/swing_debug.db` |
+| `reports.output_dir` | `reports` | `reports/debug` |
+| `logging.log_file` | `logs/autotick.log` | `logs/autotick_debug.log` |
+| `logging.level` | `INFO` | `DEBUG` (optional) |
+
+Use the separate state, report and log paths in debug to avoid mixing local
+test data with production. Ensure local watchlist and credentials already exist;
+never overwrite them. If the ignored `swing_watchlist.csv` is absent, copy the
+tracked example CSV first.
+
+From the repository root, set the environment marker and start:
+
     $env:AUTOTICK_ENV = "local"
-    python -m autotick.main --config autotick/config/broker_debug.local.yaml
+    python -m autotick.main
 
-The example uses Paper, a separate state DB, separate report folder and regular
-debug-level application log; adjust these paths if needed. If the ignored
-`swing_watchlist.csv` is absent, copy the tracked example CSV first. Check
-the local log directory before sharing any logs.
-
-After local testing, remove the environment marker:
+After local testing, stop the process, restore the desired production settings
+above, and remove the environment marker:
 
     Remove-Item Env:AUTOTICK_ENV
+
+Production uses the same command without the local environment marker. Do not
+switch trading mode to Live unless real order execution is intended. Never
+share raw debug logs.
 
 The standalone watchlist tool and manual provider check accept the same
 environment marker plus an explicit `AUTOTICK_BROKER_API_MODE=local_debug`;

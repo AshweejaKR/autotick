@@ -72,6 +72,7 @@ holdings, funds and margin; every 50th LTP success; other endpoints by interval.
 All errors and exceptions are recorded. Local debug captures every HTTP exchange
 including actual credentials, so it requires explicit local/test opt-in and is
 blocked for Live or real writes. **Never share local-debug logs.**
+Select either profile in `autotick/config/default.yaml`; no separate debug YAML is required.
 See [Broker API logging](BROKER_API_LOGGING.md) for exact settings and Windows steps.
 
 ## Swing watchlist imports
