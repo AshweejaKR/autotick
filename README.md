@@ -16,6 +16,8 @@ reconciliation, automatic Swing watchlist cleanup, reports and broker API logs.
 **Start here:** [QUICK_START.md](QUICK_START.md) — Windows/EC2 commands,
 configuration, watchlists, logging and safe operation.
 
+**Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) — components, providers and order flow.
+
 **Status:** [PLAN.md](PLAN.md) — remaining work and validation gate. The packaged
 configuration is Live; change it to Paper for initial testing. This maintenance
 branch has offline regression coverage but is not approved for Live deployment.
