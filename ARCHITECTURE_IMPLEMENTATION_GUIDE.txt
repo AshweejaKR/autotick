@@ -124,7 +124,7 @@ autotick/
   config/
     default.yaml
     swing_verification.yaml
-    swing_watchlist.csv
+    swing_watchlist.example.csv
     loader.py
     secrets.py
     validator.py
@@ -192,7 +192,7 @@ CONFIGURATION
 ================================================================================
 
 - autotick/config/default.yaml is the packaged default YAML.
-- default.yaml is Live NSE delivery swing. The shipped swing_watchlist.csv has only a header; add exact cash symbols and positive trigger prices before trading.
+- default.yaml is Live NSE delivery swing. The tracked swing_watchlist.example.csv contains only a header. Copy it to the Git-ignored swing_watchlist.csv if absent; add exact cash symbols and positive trigger prices before trading.
 - relative credential, CSV, persistence, report, and log paths resolve from the
   YAML file directory.
 - AngelOne secrets stay in ignored angelone_keys.env.

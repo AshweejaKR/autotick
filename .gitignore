@@ -172,3 +172,6 @@ NSE.csv
 /strategy_data
 *.env
 angelone_keys.env
+
+# Local runtime swing watchlist
+swing_watchlist.csv
