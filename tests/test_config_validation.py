@@ -57,55 +57,37 @@ def _goldpetal_config() -> dict:
     }
 
 
-def test_goldpetal_strategy_accepts_mcx_goldpetal_symbol() -> None:
-    validate_config(_goldpetal_config())
-
-
-def test_positional_config_does_not_require_square_off_time() -> None:
+@pytest.mark.parametrize("case", ["default", "no_square_off", "nse"])
+def test_valid_goldpetal_configs(case: str) -> None:
     config = _goldpetal_config()
-    config["session"].pop("square_off_time")
-
+    if case == "no_square_off":
+        config["session"].pop("square_off_time")
+    elif case == "nse":
+        config["market"] = {"symbols": ["SBIN-EQ"], "exchange": "NSE"}
     validate_config(config)
 
 
-def test_intraday_config_requires_square_off_time() -> None:
+@pytest.mark.parametrize(
+    ("case", "match"),
+    [
+        ("intraday", "required for INTRADAY"),
+        ("negative_days", "non-negative integer"),
+        ("late_expiry", "inside market hours"),
+    ],
+)
+def test_invalid_session_and_expiry_configs(case: str, match: str) -> None:
     config = _goldpetal_config()
-    config["trade"]["position_type"] = "INTRADAY"
-    config["session"].pop("square_off_time")
-
-    with pytest.raises(ConfigValidationError, match="required for INTRADAY"):
-        validate_config(config)
-
-
-def test_goldpetal_strategy_allows_manually_changed_market() -> None:
-    config = _goldpetal_config()
-    config["market"] = {"symbols": ["SBIN-EQ"], "exchange": "NSE"}
-
-    validate_config(config)
-
-
-def test_expiry_exit_configuration_is_validated() -> None:
-    config = _goldpetal_config()
-    config["trade"]["expiry_exit"] = {
-        "enabled": True,
-        "trading_days_before": -1,
-        "time": "23:00",
-    }
-
-    with pytest.raises(ConfigValidationError, match="non-negative integer"):
-        validate_config(config)
-
-
-def test_expiry_exit_time_must_be_inside_market_hours() -> None:
-    config = _goldpetal_config()
-    config["trade"]["expiry_exit"] = {
-        "enabled": True,
-        "trading_days_before": 1,
-        "time": "23:45",
-        "contracts": {"GOLDPETAL30SEP26FUT": "2026-09-30"},
-    }
-
-    with pytest.raises(ConfigValidationError, match="inside market hours"):
+    if case == "intraday":
+        config["trade"]["position_type"] = "INTRADAY"
+        config["session"].pop("square_off_time")
+    else:
+        config["trade"]["expiry_exit"] = {
+            "enabled": True,
+            "trading_days_before": -1 if case == "negative_days" else 1,
+            "time": "23:00" if case == "negative_days" else "23:45",
+            **({"contracts": {"GOLDPETAL30SEP26FUT": "2026-09-30"}} if case == "late_expiry" else {}),
+        }
+    with pytest.raises(ConfigValidationError, match=match):
         validate_config(config)
 
 
