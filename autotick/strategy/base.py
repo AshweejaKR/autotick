@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 00:19:15 2026
-
-@author: ashwe
-
-Mode-neutral Strategy base and lifecycle callbacks for AutoTick.
-"""
+"""Mode-neutral Strategy base and lifecycle callbacks for AutoTick."""
 
 from __future__ import annotations
 

@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 00:19:15 2026
-
-@author: ashwe
-
-Mode-neutral runtime context exposed to strategies.
-"""
+"""Mode-neutral runtime context exposed to strategies."""
 
 from __future__ import annotations
 

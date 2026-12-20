@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 00:19:15 2026
-
-@author: ashwe
-
-Simple long-only previous-close breakout strategy for AutoTick.
-"""
+"""Simple long-only previous-close breakout strategy for AutoTick."""
 
 from __future__ import annotations
 

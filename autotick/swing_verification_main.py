@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Sep 06 2026
-
-@author: ashwe
-
-Live swing-observation entry point for AutoTick.
-"""
+"""Live swing-observation entry point for AutoTick."""
 
 from __future__ import annotations
 

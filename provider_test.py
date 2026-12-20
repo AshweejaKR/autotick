@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Fri Aug 28 00:30:00 2026
-
-@author: ashwe
-
-Manual AngelOne and simulated provider check.
-"""
+"""Manual AngelOne and simulated provider check."""
 
 from __future__ import annotations
 

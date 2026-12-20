@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Sep 06 2026
-
-@author: ashwe
-
-CSV trigger-price swing strategy for AutoTick.
-"""
+"""CSV trigger-price swing strategy for AutoTick."""
 
 from __future__ import annotations
 

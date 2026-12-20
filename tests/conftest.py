@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sat Sep 12 19:28:09 2026
-
-@author: ashwe
-"""
-
 from __future__ import annotations
 
 import pytest

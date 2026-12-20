@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Wed Sep 30 2026
-
-@author: ashwe
-
-Small NSE watchlist builder. Run: python -m autotick.swing_watchlist_tool
-"""
+"""Small NSE watchlist builder. Run: python -m autotick.swing_watchlist_tool"""
 
 from __future__ import annotations
 
