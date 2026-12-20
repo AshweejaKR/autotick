@@ -78,15 +78,22 @@ class CalendarSessionManager:
             raise RuntimeError("Simulated session time is not initialized")
         return self._current_time
 
+    def local_time(self, value: datetime) -> datetime:
+        """Interpret naive timestamps as exchange-local; convert aware timestamps."""
+        if value.tzinfo is None:
+            return value.replace(tzinfo=self._timezone)
+        return value.astimezone(self._timezone)
+
     def update_time(self, value: datetime) -> None:
         """Update simulated time for backtest or replay modes."""
         if self._mode not in {"live", "paper"}:
-            self._current_time = value
+            self._current_time = self.local_time(value)
 
     def wait_until(self, value: datetime) -> None:
         """Wait in replay mode; backtest advances immediately."""
         if self._mode != "replay" or self._current_time is None:
             return
+        value = self.local_time(value)
         delay = (value - self._current_time).total_seconds() / self._replay_speed
         if delay > 0:
             sleep(delay)
@@ -98,7 +105,7 @@ class CalendarSessionManager:
 
     def is_trading_day(self, value: datetime | None = None) -> bool:
         """Return True when the date overlaps the configured market schedule."""
-        current = value or self.now()
+        current = self.local_time(value) if value is not None else self.now()
         if self._schedule_type == "ALWAYS_OPEN":
             return True
         if current.date() in self._closed_dates:
@@ -115,7 +122,7 @@ class CalendarSessionManager:
 
     def is_market_open(self, value: datetime | None = None) -> bool:
         """Return True when the timestamp is inside the configured schedule."""
-        current = value or self.now()
+        current = self.local_time(value) if value is not None else self.now()
         if self._schedule_type == "ALWAYS_OPEN":
             return True
         if current.date() in self._closed_dates:
@@ -138,12 +145,12 @@ class CalendarSessionManager:
         """Return today's configured close, or None for non-DAILY schedules."""
         if self._schedule_type != "DAILY":
             return None
-        current = value or self.now()
+        current = self.local_time(value) if value is not None else self.now()
         return datetime.combine(current.date(), self._market_end, self._timezone)
 
     def current_session(self, value: datetime | None = None) -> str:
         """Return pre_market, open, or closed."""
-        current = value or self.now()
+        current = self.local_time(value) if value is not None else self.now()
         if self.is_market_open(current):
             return "open"
         if (
@@ -156,7 +163,7 @@ class CalendarSessionManager:
 
     def next_open(self, value: datetime | None = None) -> datetime:
         """Return the next open timestamp for the configured schedule."""
-        current = value or self.now()
+        current = self.local_time(value) if value is not None else self.now()
         if self.is_market_open(current):
             return current
         candidate = current.replace(second=0, microsecond=0) + timedelta(minutes=1)
@@ -170,7 +177,7 @@ class CalendarSessionManager:
         """Return True at the DAILY square-off time while the market is open."""
         if self._schedule_type != "DAILY":
             return False
-        current = value or self.now()
+        current = self.local_time(value) if value is not None else self.now()
         return (
             self._square_off is not None
             and self.is_market_open(current)

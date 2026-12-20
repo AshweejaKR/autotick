@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from autotick.interfaces.market_data import MarketDataProvider
 from autotick.models.market import MarketBar, MarketTick
@@ -17,18 +18,24 @@ from autotick.models.market import MarketBar, MarketTick
 class HistoricalProvider(MarketDataProvider):
     """Shared normalized historical market-data provider."""
 
-    def __init__(self, bars: dict[tuple[str, str], list[MarketBar]] | None = None) -> None:
+    def __init__(self, bars: dict[tuple[str, str], list[MarketBar]] | None = None,
+                 *, timezone: str | None = None) -> None:
         self._bars = bars or {}
+        self._timezone = ZoneInfo(timezone) if timezone else None
         self._connected = False
         self._subscriptions: set[str] = set()
         self._current_time: datetime | None = None
 
     @classmethod
-    def from_csv(cls, path: str) -> "HistoricalProvider":
+    def from_csv(cls, path: str, *, timezone: str = "Asia/Kolkata") -> "HistoricalProvider":
         """Load normalized bars from a CSV historical-data file."""
         bars: dict[tuple[str, str], list[MarketBar]] = {}
+        zone = ZoneInfo(timezone)
         with open(path, newline="", encoding="utf-8") as file:
             for row in csv.DictReader(file):
+                timestamp = datetime.fromisoformat(row["timestamp"])
+                timestamp = (timestamp.replace(tzinfo=zone) if timestamp.tzinfo is None
+                             else timestamp.astimezone(zone))
                 bar = MarketBar(
                     symbol=row["symbol"],
                     exchange=row["exchange"],
@@ -37,12 +44,12 @@ class HistoricalProvider(MarketDataProvider):
                     low=float(row["low"]),
                     close=float(row["close"]),
                     volume=int(row["volume"]),
-                    timestamp=datetime.fromisoformat(row["timestamp"]),
+                    timestamp=timestamp,
                 )
                 bars.setdefault((bar.symbol, row["interval"]), []).append(bar)
         for items in bars.values():
             items.sort(key=lambda item: item.timestamp)
-        return cls(bars)
+        return cls(bars, timezone=timezone)
 
     def connect(self) -> None:
         self._connected = True
@@ -58,9 +65,16 @@ class HistoricalProvider(MarketDataProvider):
     def unsubscribe(self, symbols: list[str]) -> None:
         self._subscriptions.difference_update(symbols)
 
+    def _local_time(self, value: datetime) -> datetime:
+        if self._timezone is None:
+            return value
+        if value.tzinfo is None:
+            return value.replace(tzinfo=self._timezone)
+        return value.astimezone(self._timezone)
+
     def update_time(self, value: datetime) -> None:
         """Set current simulated time for Backtest or Replay reads."""
-        self._current_time = value
+        self._current_time = self._local_time(value)
 
     def timestamps(self) -> list[datetime]:
         """Return ordered historical timestamps for subscribed symbols."""
@@ -106,8 +120,10 @@ class HistoricalProvider(MarketDataProvider):
         if self._current_time is None:
             return []
 
-        end_date = min(end_date or self._current_time, self._current_time)
-        start_date = start_date or end_date - timedelta(days=30 if interval.lower() == "1d" else 5)
+        end_date = min(self._local_time(end_date or self._current_time), self._current_time)
+        start_date = self._local_time(start_date) if start_date is not None else end_date - timedelta(
+            days=30 if interval.lower() == "1d" else 5
+        )
         if start_date > end_date:
             raise ValueError("start_date must not be after end_date")
         return [bar for bar in bars if start_date <= bar.timestamp <= end_date]

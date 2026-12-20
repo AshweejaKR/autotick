@@ -57,7 +57,10 @@ TOTP_SECRET is the secret, not the changing OTP. Never commit/share this file.
 Backtest/Replay need no broker credentials: enable `backtest.csv.enabled`,
 set `backtest.csv.data_file`, and supply CSV columns
 `symbol,exchange,interval,timestamp,open,high,low,close,volume` (ISO timestamp).
-Use `session.replay_speed` for Replay. Use separate test state/report paths.
+Naive timestamps are exchange-local; offset timestamps are converted to
+`session.timezone`. Supply times when the OHLCV bar is fully available (not
+opening/midnight labels for unfinished bars). Mixed-interval lookahead validation
+is still a release gate. Use `session.replay_speed` for Replay and separate test paths.
 
 ## 3. Swing watchlist
 

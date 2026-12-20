@@ -132,7 +132,9 @@ class ProviderFactory:
     def _create_historical(cls, mode: str, config: dict[str, Any]) -> ProviderBundle:
         csv_config = config.get("backtest", {}).get("csv", {})
         market_data = (
-            HistoricalProvider.from_csv(csv_config["data_file"])
+            HistoricalProvider.from_csv(
+                csv_config["data_file"], timezone=config["session"].get("timezone", "Asia/Kolkata")
+            )
             if csv_config.get("enabled") and csv_config.get("data_file")
             else HistoricalProvider()
         )

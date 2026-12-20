@@ -59,12 +59,25 @@ def _read_swing_watchlist(
     return watchlist
 
 
-def _append_swing_symbols(path: Path, additions: dict[str, float]) -> None:
-    """Atomically append rows while preserving existing CSV contents and columns."""
-    with path.open(newline="", encoding="utf-8-sig") as stream:
-        existing = stream.read()
-        stream.seek(0)
-        fieldnames = [name.strip() for name in csv.DictReader(stream).fieldnames]
+def _check_unchanged(path: Path, before: os.stat_result, operation: str) -> None:
+    current = path.stat()
+    if (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns) != (
+        before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns
+    ):
+        raise OSError(f"Swing watchlist changed during {operation}")
+
+
+def _sync_directory(path: Path) -> None:
+    # On POSIX persist the rename before the import can be deleted.
+    if os.name != "nt":
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _replace_watchlist(path: Path, before: os.stat_result, operation: str, write) -> None:
     stream = NamedTemporaryFile(
         mode="w", newline="", encoding="utf-8", dir=path.parent,
         prefix=f".{path.name}.", suffix=".tmp", delete=False,
@@ -72,17 +85,34 @@ def _append_swing_symbols(path: Path, additions: dict[str, float]) -> None:
     temporary = Path(stream.name)
     try:
         with stream:
-            stream.write(existing)
-            if not existing.endswith("\n"):
-                stream.write("\n")
-            writer = csv.DictWriter(stream, fieldnames=fieldnames)
-            writer.writerows(
-                {"symbol": symbol, "trigger_price": price}
-                for symbol, price in additions.items()
-            )
+            write(stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, before.st_mode & 0o777)
+        _check_unchanged(path, before, operation)
         os.replace(temporary, path)
+        _sync_directory(path.parent)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _append_swing_symbols(path: Path, additions: dict[str, float], before: os.stat_result) -> None:
+    """Atomically append rows while preserving existing CSV contents and columns."""
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        existing = stream.read()
+        stream.seek(0)
+        fieldnames = [name.strip() for name in csv.DictReader(stream).fieldnames]
+
+    def write(stream):
+        stream.write(existing)
+        if not existing.endswith("\n"):
+            stream.write("\n")
+        csv.DictWriter(stream, fieldnames=fieldnames).writerows(
+            {"symbol": symbol, "trigger_price": price}
+            for symbol, price in additions.items()
+        )
+
+    _replace_watchlist(path, before, "import", write)
 
 
 def remove_filled_swing_symbols(
@@ -105,27 +135,12 @@ def remove_filled_swing_symbols(
             row for row in reader
             if len(row) <= index or row[index].strip().upper() not in removed
         ]
-    stream = NamedTemporaryFile(
-        mode="w", newline="", encoding="utf-8", dir=path.parent,
-        prefix=f".{path.name}.", suffix=".tmp", delete=False,
-    )
-    temporary = Path(stream.name)
-    try:
-        with stream:
-            writer = csv.writer(stream)
-            writer.writerow(header)
-            writer.writerows(rows)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.chmod(temporary, before.st_mode & 0o777)
-        current = path.stat()
-        if (current.st_ino, current.st_size, current.st_mtime_ns) != (
-            before.st_ino, before.st_size, before.st_mtime_ns
-        ):
-            raise OSError("Swing watchlist changed during removal")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    def write(stream):
+        writer = csv.writer(stream)
+        writer.writerow(header)
+        writer.writerows(rows)
+
+    _replace_watchlist(path, before, "removal", write)
     return removed
 
 
@@ -142,6 +157,10 @@ def load_swing_watchlist(
                 or re.fullmatch(r"swing_watchlist_import_\d{8}_\d{6}\.csv", source.name) is None
             ):
                 continue
+            # Refresh the master for each import to avoid writing stale selections.
+            before = path.stat()
+            watchlist = _read_swing_watchlist(path)
+            source_before = source.stat()
             try:
                 imported = _read_swing_watchlist(source, ignore_duplicates=True)
             except ValueError as exc:
@@ -151,8 +170,13 @@ def load_swing_watchlist(
                 if symbol not in watchlist
             }
             if additions:
-                _append_swing_symbols(path, additions)
+                _append_swing_symbols(path, additions, before)
                 watchlist.update(additions)
+            else:
+                _check_unchanged(path, before, "import")
+                # Also persist a previous successful rename on a retry.
+                _sync_directory(path.parent)
+            _check_unchanged(source, source_before, "import source")
             source.unlink()
             logger.info(
                 "Swing watchlist import processed file=%s added=%s ignored=%s",

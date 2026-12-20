@@ -168,7 +168,7 @@ class TradeManager:
                 self._apply_entry_fill(updated, filled_quantity - previous_filled)
             else:
                 self._apply_exit_fill(updated, filled_quantity - previous_filled)
-        elif (
+        if (
             updated.intent == OrderIntent.EXIT
             and status in {
                 OrderStatus.REJECTED,
@@ -572,10 +572,9 @@ class TradeManager:
             OrderStatus.PARTIAL,
         }:
             key = self._position_key(position)
-            self._positions[key] = replace(
-                position,
-                status=PositionStatus.EXIT_PENDING,
-            )
+            current = self._positions.get(key)
+            if current is not None and current.quantity:
+                self._positions[key] = replace(current, status=PositionStatus.EXIT_PENDING)
         return order
 
     @staticmethod

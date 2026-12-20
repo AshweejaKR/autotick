@@ -134,3 +134,22 @@ def test_configured_expiry_requires_iso_date(expiry) -> None:
 
     with pytest.raises(ConfigValidationError, match="Expiry for GOLDPETAL"):
         validate_config(config)
+
+
+@pytest.mark.parametrize("profile", ["default.yaml", "swing_verification.yaml"])
+def test_shipped_profiles_validate_offline(tmp_path, profile):
+    from pathlib import Path
+    from shutil import copyfile
+    from autotick.config.loader import load_config
+
+    source = Path(__file__).resolve().parents[1] / "autotick" / "config" / profile
+    target = tmp_path / profile
+    copyfile(source, target)
+    (tmp_path / "angelone_keys.env").write_text(
+        "API_KEY=fake\nCLIENT_ID=fake\nPASSWORD=fake\nTOTP_SECRET=FAKE\n",
+        encoding="utf-8")
+    config = load_config(target)
+    assert config["mode"] == "live"
+    assert config["logging"]["broker_api"]["mode"] == "production"
+    assert config["persistence"]["enabled"] is True
+    assert config["strategy_config"]["csv_file"] == str(tmp_path / "swing_watchlist.csv")

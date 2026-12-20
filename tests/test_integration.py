@@ -190,7 +190,10 @@ def test_historical_runner_refreshes_risk_balance(monkeypatch, make_config) -> N
             pass
 
         def update_time(self, value):
-            pass
+            self.current = value
+
+        def now(self):
+            return self.current
 
         def should_square_off(self, value):
             return False

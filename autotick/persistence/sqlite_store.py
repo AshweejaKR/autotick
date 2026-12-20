@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -39,7 +40,7 @@ class SQLiteStateStore:
         if not self.path.exists():
             return None
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 result = connection.execute("PRAGMA quick_check").fetchone()
                 if result is None or result[0] != "ok":
                     raise PersistenceError("SQLite integrity check failed")
@@ -75,7 +76,7 @@ class SQLiteStateStore:
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.execute(_CREATE_TABLE)
                 connection.execute(
@@ -107,7 +108,7 @@ class SQLiteStateStore:
         if not self.path.exists():
             return
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 connection.execute(_CREATE_TABLE)
                 connection.execute(
                     "DELETE FROM state_snapshots WHERE profile_key = ?",

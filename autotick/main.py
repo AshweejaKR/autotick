@@ -1004,10 +1004,11 @@ def _run_historical(
 
     for value in timestamps:
         logger.debug("_run_historical loop timestamp=%s", value)
-        last_processed_at = value
         providers.calendar_session.wait_until(value)
         providers.calendar_session.update_time(value)
         providers.market_data.update_time(value)
+        value = providers.calendar_session.now()
+        last_processed_at = value
 
         if trading_date != value.date():
             for strategy in strategies.values():

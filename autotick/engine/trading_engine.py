@@ -79,7 +79,8 @@ class TradingEngine:
         calendar = self.providers.calendar_session
         if calendar is None:
             return
-        new_day = self._trading_date is not None and self._trading_date != value.date()
+        trading_date = calendar.local_time(value).date()
+        new_day = self._trading_date is not None and self._trading_date != trading_date
         if new_day:
             if self.strategy is not None:
                 self.strategy.on_market_close()
@@ -91,7 +92,7 @@ class TradingEngine:
         if callable(update_market_time):
             update_market_time(value)
         if self._trading_date is None or new_day:
-            self._trading_date = value.date()
+            self._trading_date = trading_date
             if self.strategy is not None:
                 self.strategy.on_market_open()
                 self.strategy.on_initial_setup()

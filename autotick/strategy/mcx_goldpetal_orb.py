@@ -34,7 +34,7 @@ class MCXGoldPetalORBStrategy(Strategy):
         if self.context is None:
             raise RuntimeError("Strategy is not initialized")
         tick = self.context.tick or self.context.market_data.get_tick(self.context.symbol)
-        if tick is None:
+        if tick is None or tick.timestamp is None:
             raise RuntimeError(f"Current market tick is unavailable for {self.context.symbol}")
         bars = self.context.market_data.get_bars(self.context.symbol, "1d")
         completed = [bar for bar in bars if bar.timestamp.date() < tick.timestamp.date()]

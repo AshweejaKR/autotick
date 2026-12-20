@@ -32,16 +32,24 @@ _WRITE = {"placeOrder", "placeOrderFullResponse", "modifyOrder", "cancelOrder",
 _DEBUG_FILE = re.compile(r"broker_api_debug_\d{8}_\d{6}_\d+_[a-f0-9]{8}\.log(?:\.\d+)?\Z")
 
 
+def _restrict_windows(path: Path) -> None:
+    # Avoid GNU whoami on Git Bash/MSYS PATH. SystemRoot is set by Windows.
+    system_root = Path(os.environ.get("SystemRoot", ""))
+    if not system_root.is_absolute():
+        raise OSError("Cannot resolve Windows system directory")
+    system = system_root / "System32"
+    result = subprocess.run([str(system / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+                            capture_output=True, text=True, check=True)
+    sid = re.search(r"S-1-\d+(?:-\d+)+", result.stdout)
+    if not sid:
+        raise OSError("Cannot determine Windows user SID")
+    subprocess.run([str(system / "icacls.exe"), str(path), "/inheritance:r",
+                    "/grant:r", f"*{sid[0]}:(F)"], capture_output=True, check=True)
+
+
 def _restrict(path: Path) -> None:
     if os.name == "nt":
-        # Restrict the empty file before writing any credentials on Windows.
-        result = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
-                                capture_output=True, text=True, check=True)
-        sid = re.search(r"S-1-\d+(?:-\d+)+", result.stdout)
-        if not sid:
-            raise OSError("Cannot determine Windows user SID")
-        subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", f"*{sid[0]}:(F)"],
-                       capture_output=True, check=True)
+        _restrict_windows(path)
     else:
         path.chmod(0o600)
 
@@ -120,11 +128,14 @@ class BrokerApiAudit:
             http_capture.install_requests_capture()
             if settings.debug:
                 logger.warning("LOCAL DEBUG: broker API log contains actual credentials; keep private")
-        except Exception:
+        except Exception as exc:
             self.close()
+            # Do not emit raw exception text or subprocess output.
             if settings.debug:
-                raise RuntimeError("Cannot initialize private local debug API logging") from None
-            logger.error("Could not initialize production broker API logging")
+                raise RuntimeError(
+                    f"Cannot initialize private local debug API logging ({type(exc).__name__})"
+                ) from None
+            logger.error("Could not initialize production broker API logging (%s)", type(exc).__name__)
 
     def close(self) -> None:
         if self.handler is not None:
