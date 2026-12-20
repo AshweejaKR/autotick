@@ -43,7 +43,3 @@ core from AngelOne and simulated execution.
 - `RecoveryManager` restores orders, positions, trades and risk state from SQLite and reconciles with the execution provider. `ReconnectManager` recovers broker sessions; persistence failures or unresolved writes block new entries or stop the run.
 - `BrokerApiAudit` captures AngelOne calls. Production masks secrets and samples frequent successes; errors are unsampled. Local debug captures available raw HTTP details in separate private logs, and is not allowed in Live.
 
-## Related documents
-
-[QUICK_START.md](QUICK_START.md) — configuration and operation.
-[PLAN.md](PLAN.md) — remaining work and Live validation gate.

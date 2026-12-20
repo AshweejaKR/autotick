@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 30 09:25:06 2026
-
-@author: ashwe
-"""
-
 from pathlib import Path
 
 
@@ -25,9 +18,7 @@ def load_secrets(path: str, required_keys: tuple[str, ...] = ANGELONE_REQUIRED_K
     values: dict[str, str] = {}
     for line in lines:
         line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if "=" not in line:
+        if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = (part.strip() for part in line.split("=", 1))
         if key in values:

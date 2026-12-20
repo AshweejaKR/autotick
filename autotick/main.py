@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 23 15:48:09 2026
-
-@author: ashwe
-
-AutoTick command-line entry point and mode runner.
-"""
+"""AutoTick command-line entry point and mode runner."""
 
 from __future__ import annotations
 
@@ -19,7 +12,6 @@ from uuid import uuid4
 
 from autotick.config.loader import load_config
 from autotick.engine import (
-    CalendarSessionManager,
     EventDispatcher,
     ReconnectManager,
     ReconnectStopped,
@@ -879,7 +871,6 @@ def _run_realtime(
                     entered.update(_consume_filled_swing_entries(
                         config, trades, risk, persistence, trading_date,
                     ))
-                if _is_swing(config):
                     _remove_closed_swing_symbols(
                         providers,
                         symbols,
@@ -934,7 +925,7 @@ def _run_realtime(
             blocked.update(reconciled.blocked_symbols)
             entered = set(reconciled.entered_symbols) | blocked
             strategies = None
-            if _is_swing(config):
+            if swing_run:
                 _remove_closed_swing_symbols(
                     providers,
                     symbols,
@@ -942,7 +933,6 @@ def _run_realtime(
                     trades,
                     config["market"]["exchange"],
                 )
-            if swing_run:
                 entered.update(_consume_filled_swing_entries(
                     config, trades, risk, persistence, trading_date,
                 ))

@@ -1,23 +1,6 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 23 15:50:13 2026
-
-@author: ashwe
-"""
-
 from __future__ import annotations
 
-"""Centralized logging utilities for AutoTick.
-
-Provides:
-- Console + rotating file handlers
-- Configurable log level
-- Consistent log format
-- Colored console output
-- Custom DONE level for successful completions
-- Reusable get_logger()
-- Reusable log_call decorator
-"""
+"""Centralized logging utilities for AutoTick."""
 
 import logging
 import time
@@ -104,12 +87,6 @@ def _timestamp_log_path(log_path: Path) -> Path:
     return log_path.with_name(f"{log_path.stem}_{date_time}{suffix}")
 
 
-def _create_log_file_name() -> Path:
-    """Create the default timestamped log filename."""
-    date_time = pdlm.now(DEFAULT_TIMEZONE).strftime("%Y%m%d_%H%M%S")
-    return DEFAULT_LOG_DIR / f"logger_file_{date_time}.log"
-
-
 def _resolve_log_level(level: str | int) -> int:
     """Convert a string/int log level into a logging level constant."""
     if isinstance(level, int):
@@ -168,7 +145,7 @@ def configure_logging(
             if timestamp:
                 log_path = _timestamp_log_path(log_path)
         else:
-            log_path = _create_log_file_name()
+            log_path = _timestamp_log_path(DEFAULT_LOG_DIR / "logger_file.log")
 
         log_path.parent.mkdir(parents=True, exist_ok=True)
 

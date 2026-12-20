@@ -1,13 +1,6 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 22:07:58 2026
-
-@author: ashwe
-"""
-
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from uuid import uuid4
 
@@ -197,15 +190,7 @@ class TradeManager:
             "positions": self.get_positions(),
             "trades": self.get_trades(),
             "exit_levels": [
-                {
-                    "symbol": symbol,
-                    "exchange": exchange,
-                    "stop_loss": levels.stop_loss,
-                    "target": levels.target,
-                    "highest_price": levels.highest_price,
-                    "trailing_stop": levels.trailing_stop,
-                    "trailing_atr": levels.trailing_atr,
-                }
+                {"symbol": symbol, "exchange": exchange, **asdict(levels)}
                 for (symbol, exchange), levels in self._exit_levels.items()
             ],
         }
