@@ -40,13 +40,7 @@ class AngelOneAccountProvider(AccountProvider):
             self.session.client.getProfile,
             self.session.refresh_token,
         ) or {}
-        if not response.get("status"):
-            raise BrokerConnectionError(
-                f"AngelOne profile read failed: {response.get('message', 'unknown error')}"
-            )
-        profile = response.get("data")
-        if not isinstance(profile, dict):
-            raise BrokerConnectionError("AngelOne profile read returned invalid data")
+        profile = self._dict_data(response, "profile")
         rms = self._rms_data()
         return Account(
             configured_capital=self.configured_capital,
@@ -65,14 +59,17 @@ class AngelOneAccountProvider(AccountProvider):
 
     @audit_errors
     def _rms_data(self) -> dict:
-        response = self.session.call(self.session.client.rmsLimit) or {}
+        return self._dict_data(self.session.call(self.session.client.rmsLimit) or {}, "RMS")
+
+    @staticmethod
+    def _dict_data(response: dict, label: str) -> dict:
         if not response.get("status"):
             raise BrokerConnectionError(
-                f"AngelOne RMS read failed: {response.get('message', 'unknown error')}"
+                f"AngelOne {label} read failed: {response.get('message', 'unknown error')}"
             )
         data = response.get("data")
         if not isinstance(data, dict):
-            raise BrokerConnectionError("AngelOne RMS read returned invalid data")
+            raise BrokerConnectionError(f"AngelOne {label} read returned invalid data")
         return data
 
     @staticmethod

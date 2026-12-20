@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
+from enum import Enum
 from typing import Any
 
 from autotick.config.secrets import load_secrets
@@ -162,9 +163,9 @@ class RecoveryManager:
                 last_processed_at.isoformat() if last_processed_at is not None else None
             ),
             "trade_manager": {
-                "orders": [_order_to_dict(item) for item in state["orders"]],
-                "positions": [_position_to_dict(item) for item in state["positions"]],
-                "trades": [_trade_to_dict(item) for item in state["trades"]],
+                "orders": [_record_to_dict(item) for item in state["orders"]],
+                "positions": [_record_to_dict(item) for item in state["positions"]],
+                "trades": [_record_to_dict(item) for item in state["trades"]],
                 "exit_levels": state["exit_levels"],
             },
             "risk": self.risk.export_state(),
@@ -174,9 +175,9 @@ class RecoveryManager:
             simulated = self._simulated_execution()
             state = simulated.export_state()
             payload["simulated_execution"] = {
-                "orders": [_order_to_dict(item) for item in state["orders"]],
-                "positions": [_position_to_dict(item) for item in state["positions"]],
-                "trades": [_trade_to_dict(item) for item in state["trades"]],
+                "orders": [_record_to_dict(item) for item in state["orders"]],
+                "positions": [_record_to_dict(item) for item in state["positions"]],
+                "trades": [_record_to_dict(item) for item in state["trades"]],
                 "pnl": state["pnl"],
             }
         return payload
@@ -252,24 +253,11 @@ class RecoveryManager:
         }
 
 
-def _order_to_dict(order: Order) -> dict[str, Any]:
+def _record_to_dict(record: Any) -> dict[str, Any]:
     return {
-        "order_id": order.order_id,
-        "symbol": order.symbol,
-        "exchange": order.exchange,
-        "side": order.side.value,
-        "quantity": order.quantity,
-        "order_type": order.order_type.value,
-        "price": order.price,
-        "status": order.status.value,
-        "intent": order.intent.value,
-        "position_type": order.position_type.value,
-        "filled_quantity": order.filled_quantity,
-        "status_updated_at": (
-            order.status_updated_at.isoformat()
-            if order.status_updated_at is not None
-            else None
-        ),
+        key: value.value if isinstance(value, Enum)
+        else value.isoformat() if isinstance(value, datetime) else value
+        for key, value in asdict(record).items()
     }
 
 
@@ -294,19 +282,6 @@ def _order_from_dict(item: dict) -> Order:
     )
 
 
-def _position_to_dict(position: Position) -> dict[str, Any]:
-    return {
-        "symbol": position.symbol,
-        "exchange": position.exchange,
-        "quantity": position.quantity,
-        "average_price": position.average_price,
-        "realized_pnl": position.realized_pnl,
-        "unrealized_pnl": position.unrealized_pnl,
-        "status": position.status.value,
-        "position_type": position.position_type.value,
-    }
-
-
 def _position_from_dict(item: dict) -> Position:
     return Position(
         symbol=str(item["symbol"]),
@@ -318,19 +293,6 @@ def _position_from_dict(item: dict) -> Position:
         status=PositionStatus(item["status"]),
         position_type=PositionType(item["position_type"]),
     )
-
-
-def _trade_to_dict(trade: Trade) -> dict[str, Any]:
-    return {
-        "trade_id": trade.trade_id,
-        "order_id": trade.order_id,
-        "symbol": trade.symbol,
-        "exchange": trade.exchange,
-        "side": trade.side.value,
-        "quantity": trade.quantity,
-        "price": trade.price,
-        "timestamp": trade.timestamp.isoformat(),
-    }
 
 
 def _trade_from_dict(item: dict) -> Trade:

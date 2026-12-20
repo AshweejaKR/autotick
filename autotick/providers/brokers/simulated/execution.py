@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from autotick.interfaces.execution import ExecutionProvider
-from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType
+from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType, exit_order
 from autotick.models.position import Position, PositionStatus
 from autotick.models.trade import Trade
 from autotick.providers.brokers.simulated.session import SimulatedSession
@@ -110,21 +110,7 @@ class SimulatedExecutionProvider(ExecutionProvider):
         for position in list(self._positions.values()):
             if position.quantity == 0:
                 continue
-            self.place_order(
-                Order(
-                    order_id=str(uuid4()),
-                    symbol=position.symbol,
-                    exchange=position.exchange,
-                    side=(
-                        OrderSide.SELL
-                        if position.quantity > 0
-                        else OrderSide.BUY
-                    ),
-                    quantity=abs(position.quantity),
-                    intent=OrderIntent.EXIT,
-                    position_type=position.position_type,
-                )
-            )
+            self.place_order(exit_order(position, str(uuid4())))
 
     def _fill(self, order: Order, timestamp: datetime | None) -> bool:
         """Update simulated cash, position, trade, and realized P&L."""

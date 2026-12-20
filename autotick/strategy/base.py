@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from autotick.models.market import MarketBar, MarketTick
 from autotick.models.order import Order
-from autotick.models.signal import Signal
+from autotick.models.signal import Signal, SignalType
 from autotick.strategy.context import StrategyContext
 
 
@@ -17,6 +17,13 @@ class Strategy:
     def initialize(self, context: StrategyContext) -> None:
         """Attach the runtime context before strategy callbacks begin."""
         self.context = context
+
+    @staticmethod
+    def _signal(tick: MarketTick, signal_type: SignalType) -> Signal:
+        return Signal(
+            symbol=tick.symbol, exchange=tick.exchange, signal_type=signal_type,
+            price=tick.ltp, timestamp=tick.timestamp,
+        )
 
     def on_market_open(self) -> None:
         """Handle market-open lifecycle event."""

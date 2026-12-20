@@ -60,14 +60,4 @@ class MCXGoldPetalORBStrategy(Strategy):
             else SignalType.SELL if tick.ltp < self.short_trigger
             else None
         )
-        return (
-            Signal(
-                symbol=tick.symbol,
-                exchange=tick.exchange,
-                signal_type=signal_type,
-                price=tick.ltp,
-                timestamp=tick.timestamp,
-            )
-            if signal_type is not None
-            else None
-        )
+        return self._signal(tick, signal_type) if signal_type is not None else None

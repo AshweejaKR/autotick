@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from autotick.engine.risk_manager import RiskManager
 from autotick.interfaces.execution import ExecutionProvider
-from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus
+from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, exit_order
 from autotick.models.position import Position, PositionStatus, PositionType
 from autotick.models.trade import Trade
 from autotick.reports import AuditTrail, ReportManager
@@ -285,17 +285,7 @@ class TradeManager:
                 continue
             if current.status == broker_order.status and self._filled_quantity(broker_order) <= self._filled_quantity(current):
                 continue
-            price = broker_order.price or current.price
-            changed.append(
-                self.update_order_state(
-                    replace(
-                        current,
-                        price=price,
-                        filled_quantity=broker_order.filled_quantity,
-                    ),
-                    broker_order.status,
-                )
-            )
+            changed.append(self._apply_provider_order(current, broker_order))
         return changed
 
     def monitor_exit(
@@ -407,6 +397,12 @@ class TradeManager:
         if state == OrderStatus.FILLED:
             return order.quantity
         return max(0, min(order.quantity, int(order.filled_quantity or 0)))
+
+    def _apply_provider_order(self, current: Order, provider: Order) -> Order:
+        return self.update_order_state(
+            replace(current, price=provider.price or current.price, filled_quantity=provider.filled_quantity),
+            provider.status,
+        )
 
     def _apply_entry_fill(self, order: Order, quantity: int) -> None:
         price = float(order.price or 0)
@@ -520,19 +516,8 @@ class TradeManager:
         )
         self._trades[trade.trade_id] = trade
 
-    def _submit_exit(self, position: Position, price: float) -> Order:
-        order = self.create_order(
-            Order(
-                order_id=str(uuid4()),
-                symbol=position.symbol,
-                exchange=position.exchange,
-                side=OrderSide.SELL if position.quantity > 0 else OrderSide.BUY,
-                quantity=abs(position.quantity),
-                price=price,
-                intent=OrderIntent.EXIT,
-                position_type=position.position_type,
-            )
-        )
+    def _submit_exit(self, position: Position, price: float | None) -> Order:
+        order = self.create_order(exit_order(position, str(uuid4()), price))
         if order.status in self._PENDING_ORDERS:
             key = self._position_key(position)
             current = self._positions.get(key)
@@ -570,30 +555,14 @@ class TradeManager:
     def square_off_intraday(self) -> list[Order]:
         """Submit exit orders only for open intraday positions."""
         orders = []
-        for key, position in list(self._positions.items()):
+        for position in list(self._positions.values()):
             if (
                 position.quantity == 0
                 or position.position_type != PositionType.INTRADAY
                 or position.status != PositionStatus.OPEN
             ):
                 continue
-            order = self.create_order(Order(
-                order_id=str(uuid4()),
-                symbol=position.symbol,
-                exchange=position.exchange,
-                side=OrderSide.SELL if position.quantity > 0 else OrderSide.BUY,
-                quantity=abs(position.quantity),
-                intent=OrderIntent.EXIT,
-                position_type=position.position_type,
-            ))
-            if order.status in self._PENDING_ORDERS:
-                current = self._positions.get(key)
-                if current is not None and current.quantity:
-                    self._positions[key] = replace(
-                        current,
-                        status=PositionStatus.EXIT_PENDING,
-                    )
-            orders.append(order)
+            orders.append(self._submit_exit(position, None))
         return orders
 
     def get_positions(self) -> list[Position]:
@@ -640,14 +609,7 @@ class TradeManager:
             if provider_order.status == current.status:
                 continue
             if provider_order.status in self._TRANSITIONS.get(current.status, set()):
-                self.update_order_state(
-                    replace(
-                        current,
-                        price=provider_order.price or current.price,
-                        filled_quantity=provider_order.filled_quantity,
-                    ),
-                    provider_order.status,
-                )
+                self._apply_provider_order(current, provider_order)
                 changed_orders += 1
             else:
                 unresolved_orders += 1

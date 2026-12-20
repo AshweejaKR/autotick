@@ -49,10 +49,4 @@ class SimpleStrategy(Strategy):
         if tick.ltp <= entry_price:
             return None
 
-        return Signal(
-            symbol=tick.symbol,
-            exchange=tick.exchange,
-            signal_type=SignalType.BUY,
-            price=tick.ltp,
-            timestamp=tick.timestamp,
-        )
+        return self._signal(tick, SignalType.BUY)

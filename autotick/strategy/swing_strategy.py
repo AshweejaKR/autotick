@@ -212,10 +212,4 @@ class SwingStrategy(Strategy):
                 "SWING ENTRY TRIGGER symbol=%s ltp=%.2f trigger_price=%.2f",
                 tick.symbol, tick.ltp, self.trigger_price,
             )
-        return Signal(
-            symbol=tick.symbol,
-            exchange=tick.exchange,
-            signal_type=SignalType.BUY,
-            price=tick.ltp,
-            timestamp=tick.timestamp,
-        )
+        return self._signal(tick, SignalType.BUY)

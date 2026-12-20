@@ -6,7 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from autotick.interfaces.execution import ExecutionProvider
-from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType
+from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType, exit_order
 from autotick.models.position import Position, PositionType
 from autotick.models.trade import Trade
 from autotick.providers.brokers.angelone.session import AngelOneSession
@@ -146,17 +146,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
         for position in self.get_positions():
             if position.quantity == 0:
                 continue
-            self.place_order(
-                Order(
-                    order_id="",
-                    symbol=position.symbol,
-                    exchange=position.exchange,
-                    side=OrderSide.SELL if position.quantity > 0 else OrderSide.BUY,
-                    quantity=abs(position.quantity),
-                    intent=OrderIntent.EXIT,
-                    position_type=position.position_type,
-                )
-            )
+            self.place_order(exit_order(position, ""))
 
     def _order_params(self, order: Order) -> dict[str, object]:
         trading_symbol, token = self.session.get_instrument(order.symbol, order.exchange)
@@ -222,7 +212,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
                 }],
             },
         )
-        margin_required = self._response_amount(margin, "totalMarginRequired")
+        margin_required = self._estimate_amount(margin, "margin", "totalMarginRequired")
         if order.exchange.upper() == "MCX":
             return margin_required
         charges = self.session.call(
@@ -242,7 +232,7 @@ class AngelOneExecutionProvider(ExecutionProvider):
                 }],
             },
         )
-        return margin_required + self._charge_amount(charges)
+        return margin_required + self._estimate_amount(charges, "charge", "summary", "total_charges")
 
     @audit_errors
     def _available_margin(self) -> float:
@@ -269,24 +259,16 @@ class AngelOneExecutionProvider(ExecutionProvider):
         )
 
     @staticmethod
-    def _response_amount(response: object, key: str) -> float:
+    def _estimate_amount(response: object, label: str, *keys: str) -> float:
         if not isinstance(response, dict) or response.get("status") is not True:
-            raise BrokerConnectionError(f"AngelOne margin estimate failed: {response}")
-        data = response.get("data") or {}
+            raise BrokerConnectionError(f"AngelOne {label} estimate failed: {response}")
+        value = response.get("data") or {}
         try:
-            return float(data[key])
+            for key in keys:
+                value = value[key]
+            return float(value)
         except (KeyError, TypeError, ValueError) as exc:
-            raise BrokerConnectionError("AngelOne margin estimate was invalid") from exc
-
-    @staticmethod
-    def _charge_amount(response: object) -> float:
-        if not isinstance(response, dict) or response.get("status") is not True:
-            raise BrokerConnectionError(f"AngelOne charge estimate failed: {response}")
-        data = response.get("data") or {}
-        try:
-            return float(data["summary"]["total_charges"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise BrokerConnectionError("AngelOne charge estimate was invalid") from exc
+            raise BrokerConnectionError(f"AngelOne {label} estimate was invalid") from exc
 
     @staticmethod
     def _product_type(order: Order) -> str:

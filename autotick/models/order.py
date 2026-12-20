@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
-from autotick.models.position import PositionType
+from autotick.models.position import Position, PositionType
 
 
 class OrderSide(str, Enum):
@@ -50,3 +50,11 @@ class Order:
     position_type: PositionType = PositionType.POSITIONAL
     status_updated_at: datetime | None = None
     filled_quantity: int | None = None
+
+def exit_order(position: Position, order_id: str, price: float | None = None) -> Order:
+    return Order(
+        order_id=order_id, symbol=position.symbol, exchange=position.exchange,
+        side=OrderSide.SELL if position.quantity > 0 else OrderSide.BUY,
+        quantity=abs(position.quantity), price=price, intent=OrderIntent.EXIT,
+        position_type=position.position_type,
+    )
