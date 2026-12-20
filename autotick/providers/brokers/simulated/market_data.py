@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Thu Aug 27 07:28:48 2026
-
-@author: ashwe
-
-In-memory market-data adapter for standalone simulation.
-"""
+"""In-memory market-data adapter for standalone simulation."""
 
 from __future__ import annotations
 

@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Thu Aug 27 07:28:48 2026
-
-@author: ashwe
-
-In-memory broker session for simulated providers.
-"""
+"""In-memory broker session for simulated providers."""
 
 from __future__ import annotations
 

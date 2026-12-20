@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Fri Aug 28 02:00:00 2026
-
-@author: ashwe
-
-Shared in-memory state for simulated broker providers.
-"""
+"""Shared in-memory state for simulated broker providers."""
 
 from __future__ import annotations
 

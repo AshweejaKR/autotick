@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 23 23:02:28 2026
-
-@author: ashwe
-
-Shared broker-session lifecycle management for AutoTick providers.
-"""
+"""Shared broker-session lifecycle management for AutoTick providers."""
 
 from __future__ import annotations
 
