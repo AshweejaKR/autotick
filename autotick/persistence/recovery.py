@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 30 09:25:06 2026
-
-@author: ashwe
-"""
-
 from __future__ import annotations
 
 import hashlib

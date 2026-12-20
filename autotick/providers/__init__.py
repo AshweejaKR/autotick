@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 23 23:02:28 2026
-
-@author: ashwe
-
-Provider selection, bundling, and shared broker sessions for AutoTick.
-"""
+"""Provider selection, bundling, and shared broker sessions for AutoTick."""
 
 from autotick.providers.brokers.simulated import (
     SimulatedAccountProvider,
