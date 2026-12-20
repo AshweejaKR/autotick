@@ -51,3 +51,24 @@ def test_audit_records_order_states_and_recovery(tmp_path, make_config) -> None:
     assert [row["status"] for row in rows[:3]] == ["VALIDATED", "SUBMITTED", "FILLED"]
     assert rows[-1]["event"] == "RECOVERY"
     assert rows[-1]["details"] == "recovered=False;changed_orders=0;unresolved_orders=0"
+
+
+def test_audit_csv_exact_columns_and_values(make_config, monkeypatch):
+    from autotick.models.order import OrderStatus
+
+    config = make_config(reports=True)
+    audit = AuditTrail(config, SimulatedExecutionProvider(SimulatedSession()))
+    monkeypatch.setattr(audit, "_timestamp", lambda: "2026-12-18 09:30:00")
+    order = Order("TEST-1", "INFY-EQ", "NSE", OrderSide.BUY, 5, price=100,
+                  status=OrderStatus.FILLED)
+    audit.record_order(order)
+    audit.record_recovery(True, 2, 1)
+    audit.record_expiry_exit(order, date(2026, 12, 18),
+                             datetime(2026, 12, 18, 15, 30))
+    expected = [
+        "timestamp,event,order_id,symbol,exchange,side,quantity,status,price,intent,details",
+        "2026-12-18 09:30:00,ORDER_STATE,TEST-1,INFY-EQ,NSE,BUY,5,FILLED,100,ENTRY,",
+        "2026-12-18 09:30:00,RECOVERY,,,,,,,,,recovered=True;changed_orders=2;unresolved_orders=1",
+        "2026-12-18 09:30:00,EXPIRY_EXIT,TEST-1,INFY-EQ,NSE,BUY,5,FILLED,100,ENTRY,expiry=2026-12-18;cutoff=2026-12-18T15:30:00",
+    ]
+    assert audit.path.read_bytes() == ("\r\n".join(expected) + "\r\n").encode("utf-8")

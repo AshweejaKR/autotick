@@ -24,7 +24,7 @@ core from AngelOne and simulated execution.
 4. `Strategy` generates a signal; `SignalValidator` and `RiskManager` check it and size the order.
 5. `TradeManager` submits via the execution provider, tracks fills and manages exits.
 6. Save state, record audit/reports and repeat until session close or shutdown.
-   `TradingEngine` supports event dispatch and historical clock advancement.
+   `TradingEngine` dispatches signals; the historical runner advances the clocks directly.
 
 ## Provider selection
 

@@ -58,9 +58,9 @@ Backtest/Replay need no broker credentials: enable `backtest.csv.enabled`,
 set `backtest.csv.data_file`, and supply CSV columns
 `symbol,exchange,interval,timestamp,open,high,low,close,volume` (ISO timestamp).
 Naive timestamps are exchange-local; offset timestamps are converted to
-`session.timezone`. Supply times when the OHLCV bar is fully available (not
-opening/midnight labels for unfinished bars). Mixed-interval lookahead validation
-is still a release gate. Use `session.replay_speed` for Replay and separate test paths.
+`session.timezone`. Use candle closing timestamps (when OHLCV is available),
+not opening/midnight labels for unfinished bars. Validate input data before
+Backtest/Replay. Use `session.replay_speed` for Replay and separate test paths.
 
 ## 3. Swing watchlist
 
@@ -102,7 +102,8 @@ Start next market day within the configured pre-open window (default 30 minutes)
 or during market hours. Closing the app does not close broker positions.
 
 Optional provider check: `python provider_test.py` with venv active and
-`PLACE_LIVE_ORDERS = False`. The separate `python -m autotick.swing_verification_main`
+`PLACE_LIVE_ORDERS = False`. This still logs into the broker and reads private
+account/order data; never run it in offline CI. The separate `python -m autotick.swing_verification_main`
 entry point uses `swing_verification.yaml` (shipped Live; review before use).
 
 ## 5. AWS EC2 (Amazon Linux)

@@ -164,13 +164,13 @@ def test_import_detects_concurrent_master_change(tmp_path, monkeypatch):
 
     def concurrent_edit(fd):
         fsync(fd)
-        master.write_text("symbol,trigger_price\nC-EQ,300\n")
+        master.write_text("symbol,trigger_price\nC-EQ,3000\n")
 
     monkeypatch.setattr(swing_strategy.os, "fsync", concurrent_edit)
     with pytest.raises(OSError, match="changed during import"):
         swing_strategy.load_swing_watchlist(master, import_pending=True)
     assert source.exists()
-    assert master.read_text() == "symbol,trigger_price\nC-EQ,300\n"
+    assert master.read_text() == "symbol,trigger_price\nC-EQ,3000\n"
 
 
 def test_import_directory_sync_failure_is_retryable(tmp_path, monkeypatch):
@@ -224,3 +224,20 @@ def test_acl_failure_diagnostics_do_not_leak_secrets(tmp_path, monkeypatch, capl
         assert audit.handler is None
         assert "OSError" in caplog.text
     assert "SECRET_DO_NOT_LOG" not in caplog.text
+
+
+def test_mixed_intervals_do_not_use_future_close(tmp_path):
+    from autotick.providers.historical import HistoricalProvider
+
+    data = tmp_path / "history.csv"
+    data.write_text("symbol,exchange,interval,timestamp,open,high,low,close,volume\n"
+                    "TEST-EQ,NSE,1d,2026-12-17T15:30:00+05:30,90,100,90,95,100\n"
+                    "TEST-EQ,NSE,1d,2026-12-18T15:30:00+05:30,95,125,95,125,100\n"
+                    "TEST-EQ,NSE,1m,2026-12-18T09:30:00+05:30,99,100,99,100,1\n")
+    provider = HistoricalProvider.from_csv(str(data))
+    provider.update_time(datetime(2026, 12, 18, 9, 30))
+    assert provider.get_tick("TEST-EQ").ltp == 100
+    assert [bar.close for bar in provider.get_bars("TEST-EQ", "1d")] == [95]
+    provider.update_time(datetime(2026, 12, 18, 15, 30))
+    assert provider.get_tick("TEST-EQ").ltp == 125
+    assert [bar.close for bar in provider.get_bars("TEST-EQ", "1d")] == [95, 125]

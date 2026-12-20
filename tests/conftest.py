@@ -50,3 +50,12 @@ def make_config(tmp_path):
         }
 
     return build
+
+
+@pytest.fixture(autouse=True)
+def isolate_runner_log_throttles(monkeypatch):
+    import autotick.main as runner
+
+    monkeypatch.setattr(runner, "_exit_status_last_logged", {})
+    monkeypatch.setattr(runner, "_swing_heartbeat_last_logged", None)
+    monkeypatch.setattr(runner, "_expiry_warnings_logged", set())

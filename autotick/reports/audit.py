@@ -45,9 +45,9 @@ class AuditTrail:
         )
         self.path = self.output_dir / f"{broker}_{user_id}_{strategy}_{mode}_audit.csv"
 
-    def record_order(self, order: Order) -> None:
-        self._append({
-            "event": "ORDER_STATE",
+    @staticmethod
+    def _order_fields(order: Order) -> dict[str, Any]:
+        return {
             "order_id": order.order_id,
             "symbol": order.symbol,
             "exchange": order.exchange,
@@ -56,8 +56,10 @@ class AuditTrail:
             "status": order.status.value,
             "price": order.price,
             "intent": order.intent.value,
-            "details": "",
-        })
+        }
+
+    def record_order(self, order: Order) -> None:
+        self._append({"event": "ORDER_STATE", **self._order_fields(order), "details": ""})
 
     def record_recovery(
         self,
@@ -67,14 +69,6 @@ class AuditTrail:
     ) -> None:
         self._append({
             "event": "RECOVERY",
-            "order_id": "",
-            "symbol": "",
-            "exchange": "",
-            "side": "",
-            "quantity": "",
-            "status": "",
-            "price": "",
-            "intent": "",
             "details": (
                 f"recovered={recovered};changed_orders={changed_orders};"
                 f"unresolved_orders={unresolved_orders}"
@@ -89,14 +83,7 @@ class AuditTrail:
     ) -> None:
         self._append({
             "event": "EXPIRY_EXIT",
-            "order_id": order.order_id,
-            "symbol": order.symbol,
-            "exchange": order.exchange,
-            "side": order.side.value,
-            "quantity": order.quantity,
-            "status": order.status.value,
-            "price": order.price,
-            "intent": order.intent.value,
+            **self._order_fields(order),
             "details": f"expiry={expiry.isoformat()};cutoff={cutoff.isoformat()}",
         })
 

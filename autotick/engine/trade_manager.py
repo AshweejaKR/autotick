@@ -46,6 +46,10 @@ class ReconciliationResult:
 class TradeManager:
     """Own normalized order and position lifecycle."""
 
+    _PENDING_ORDERS = frozenset({OrderStatus.SUBMITTED, OrderStatus.OPEN, OrderStatus.PARTIAL})
+    _PENDING_OR_FILLED_ORDERS = _PENDING_ORDERS | {OrderStatus.FILLED}
+    _ACTIVE_POSITIONS = frozenset({PositionStatus.OPEN, PositionStatus.EXIT_PENDING})
+
     _TRANSITIONS = {
         OrderStatus.NEW: {OrderStatus.VALIDATED},
         OrderStatus.VALIDATED: {OrderStatus.SUBMITTED, OrderStatus.REJECTED},
@@ -97,15 +101,13 @@ class TradeManager:
         validated = self.update_order_state(order, OrderStatus.VALIDATED)
         original_id = validated.order_id
         provider_order = self.execution.place_order(replace(validated))
+        if provider_order.order_id != original_id:
+            self._orders.pop(original_id, None)
         if provider_order.status == OrderStatus.REJECTED:
-            if provider_order.order_id != original_id:
-                self._orders.pop(original_id, None)
             return self.update_order_state(
                 replace(provider_order, status=OrderStatus.VALIDATED),
                 OrderStatus.REJECTED,
             )
-        if provider_order.order_id != original_id:
-            self._orders.pop(original_id, None)
         submitted = self.update_order_state(
             replace(
                 provider_order,
@@ -246,22 +248,13 @@ class TradeManager:
             position.symbol
             for position in self._positions.values()
             if position.quantity != 0
-            and position.status in {
-                PositionStatus.OPEN,
-                PositionStatus.EXIT_PENDING,
-            }
+            and position.status in self._ACTIVE_POSITIONS
         }
         return active | {
             order.symbol
             for order in self._orders.values()
             if order.intent == OrderIntent.ENTRY
-            and order.status
-            in {
-                OrderStatus.SUBMITTED,
-                OrderStatus.OPEN,
-                OrderStatus.PARTIAL,
-                OrderStatus.FILLED,
-            }
+            and order.status in self._PENDING_OR_FILLED_ORDERS
             and order.status_updated_at is not None
             and order.status_updated_at.date() == trading_date
         }
@@ -281,20 +274,13 @@ class TradeManager:
 
     def has_active_trade(self, symbol: str, exchange: str) -> bool:
         position = self._positions.get((symbol, exchange))
-        if position is not None and position.status in {
-            PositionStatus.OPEN,
-            PositionStatus.EXIT_PENDING,
-        }:
+        if position is not None and position.status in self._ACTIVE_POSITIONS:
             return True
         return any(
             order.symbol == symbol
             and order.exchange == exchange
             and order.intent == OrderIntent.ENTRY
-            and order.status in {
-                OrderStatus.SUBMITTED,
-                OrderStatus.OPEN,
-                OrderStatus.PARTIAL,
-            }
+            and order.status in self._PENDING_ORDERS
             for order in self._orders.values()
         )
 
@@ -302,11 +288,7 @@ class TradeManager:
         pending = {
             order_id: order
             for order_id, order in self._orders.items()
-            if order.status in {
-                OrderStatus.SUBMITTED,
-                OrderStatus.OPEN,
-                OrderStatus.PARTIAL,
-            }
+            if order.status in self._PENDING_ORDERS
         }
         if not pending:
             return []
@@ -566,11 +548,7 @@ class TradeManager:
                 position_type=position.position_type,
             )
         )
-        if order.status in {
-            OrderStatus.SUBMITTED,
-            OrderStatus.OPEN,
-            OrderStatus.PARTIAL,
-        }:
+        if order.status in self._PENDING_ORDERS:
             key = self._position_key(position)
             current = self._positions.get(key)
             if current is not None and current.quantity:
@@ -623,11 +601,7 @@ class TradeManager:
                 intent=OrderIntent.EXIT,
                 position_type=position.position_type,
             ))
-            if order.status in {
-                OrderStatus.SUBMITTED,
-                OrderStatus.OPEN,
-                OrderStatus.PARTIAL,
-            }:
+            if order.status in self._PENDING_ORDERS:
                 current = self._positions.get(key)
                 if current is not None and current.quantity:
                     self._positions[key] = replace(
@@ -664,11 +638,7 @@ class TradeManager:
         unknown_orders = len(unknown_order_ids)
         changed_orders = 0
         unresolved_orders = 0
-        pending_statuses = {
-            OrderStatus.SUBMITTED,
-            OrderStatus.OPEN,
-            OrderStatus.PARTIAL,
-        }
+        pending_statuses = self._PENDING_ORDERS
 
         for order_id, current in list(self._orders.items()):
             if current.status not in pending_statuses:
@@ -709,10 +679,7 @@ class TradeManager:
             key
             for key, position in self._positions.items()
             if position.quantity != 0
-            and position.status in {
-                PositionStatus.OPEN,
-                PositionStatus.EXIT_PENDING,
-            }
+            and position.status in self._ACTIVE_POSITIONS
         }
         unknown_position_keys = set(provider_positions) - managed_keys
         unknown_positions = len(unknown_position_keys)
@@ -722,7 +689,6 @@ class TradeManager:
             provider_position = provider_positions.get(key)
             if provider_position is None:
                 self.close_position(*key)
-                self._exit_levels.pop(key, None)
                 closed_positions += 1
                 continue
             status = (
@@ -745,16 +711,10 @@ class TradeManager:
         }
         self._trades.update({trade.trade_id: trade for trade in broker_trades})
 
-        blocking_order_statuses = {
-            OrderStatus.SUBMITTED,
-            OrderStatus.OPEN,
-            OrderStatus.PARTIAL,
-            OrderStatus.FILLED,
-        }
         blocked_order_symbols = {
             provider_orders[order_id].symbol
             for order_id in unknown_order_ids
-            if provider_orders[order_id].status in blocking_order_statuses
+            if provider_orders[order_id].status in self._PENDING_OR_FILLED_ORDERS
         }
         return ReconciliationResult(
             changed_orders=changed_orders,

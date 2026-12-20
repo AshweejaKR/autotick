@@ -11,7 +11,7 @@ Offline regression tests cover these paths; real-account behavior is unverified.
   persistent restriction/dedup policy, failed exits, repeated partial fills,
   cancellation after partial fill, and restart recovery. Audit modify/cancel.
 - Test SQLite/CSV interruption on EC2/Windows and independent position monitoring;
-  validate historical candle availability (mixed-interval lookahead); verify both
+  verify historical CSV candle-close timestamp accuracy; verify both
   sizing caps, market cutoff with missing LTP, derivative expiry and ATR protection.
 - Improve risk-block reasons, fill/position heartbeat logs and unknown broker
   record handling; review endpoint rate budgets, quote batching and stale data.

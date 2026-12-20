@@ -94,7 +94,7 @@ class CalendarSessionManager:
         if self._mode != "replay" or self._current_time is None:
             return
         value = self.local_time(value)
-        delay = (value - self._current_time).total_seconds() / self._replay_speed
+        delay = (value.timestamp() - self._current_time.timestamp()) / self._replay_speed
         if delay > 0:
             sleep(delay)
         self._current_time = value

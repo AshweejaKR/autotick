@@ -129,10 +129,7 @@ class AngelOneMarketDataProvider(MarketDataProvider):
         ]
 
     def _parse_timestamp(self, value: object) -> datetime:
-        timestamp = datetime.fromisoformat(str(value))
-        if timestamp.tzinfo is None:
-            return timestamp.replace(tzinfo=self._timezone)
-        return timestamp.astimezone(self._timezone)
+        return self._local_time(datetime.fromisoformat(str(value)))
 
     def _local_time(self, value: datetime) -> datetime:
         if value.tzinfo is None:

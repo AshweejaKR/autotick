@@ -153,3 +153,23 @@ def test_shipped_profiles_validate_offline(tmp_path, profile):
     assert config["logging"]["broker_api"]["mode"] == "production"
     assert config["persistence"]["enabled"] is True
     assert config["strategy_config"]["csv_file"] == str(tmp_path / "swing_watchlist.csv")
+
+
+@pytest.mark.parametrize("section,key,value,message", [
+    ("session", "only_market_hours", 1, "session.only_market_hours must be boolean"),
+    ("trade", "quantity", True, "trade.quantity must be a positive integer"),
+    ("risk", "max_trades_per_day", 0, "risk.max_trades_per_day must be a positive integer"),
+    ("risk", "trailing_atr_period", True, "risk.trailing_atr_period must be a positive integer"),
+    ("reconnect", "enabled", 1, "reconnect.enabled must be boolean"),
+    ("reconnect", "auth_max_attempts", True, "reconnect.auth_max_attempts must be a positive integer"),
+    ("persistence", "enabled", 1, "persistence.enabled must be boolean"),
+    ("reports", "enabled", 1, "reports.enabled must be boolean"),
+    ("logging", "enabled", 1, "logging.enabled must be boolean"),
+    ("logging", "timestamp", 1, "logging.timestamp must be boolean"),
+])
+def test_validation_messages_and_types(section, key, value, message):
+    config = _goldpetal_config()
+    config.setdefault(section, {})[key] = value
+    with pytest.raises(ConfigValidationError) as exc:
+        validate_config(config)
+    assert str(exc.value) == message

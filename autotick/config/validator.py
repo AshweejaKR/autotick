@@ -52,6 +52,17 @@ def _number(value: Any, name: str, *, positive: bool = False) -> None:
         raise ConfigValidationError(f"{name} must be greater than 0")
 
 
+def _boolean(value: Any, name: str) -> bool:
+    if not isinstance(value, bool):
+        raise ConfigValidationError(f"{name} must be boolean")
+    return value
+
+
+def _positive_integer(value: Any, name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigValidationError(f"{name} must be a positive integer")
+
+
 def _hhmm(value: Any, name: str) -> time:
     if not isinstance(value, str):
         raise ConfigValidationError(f"{name} must be a HH:MM string")
@@ -140,9 +151,7 @@ def _validate_session(session: dict[str, Any], position_type: str) -> None:
             if parsed_start == parsed_end:
                 raise ConfigValidationError("daily break start and end must differ")
 
-    only_market_hours = _require(session, "only_market_hours", "session")
-    if not isinstance(only_market_hours, bool):
-        raise ConfigValidationError("session.only_market_hours must be boolean")
+    _boolean(_require(session, "only_market_hours", "session"), "session.only_market_hours")
     startup_wait_minutes = session.get("startup_wait_minutes", 30)
     _number(startup_wait_minutes, "session.startup_wait_minutes")
     if startup_wait_minutes < 0:
@@ -191,10 +200,8 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigValidationError(
             "trade.quantity or trade.max_position_value is required"
         )
-    if quantity is not None and (
-        isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0
-    ):
-        raise ConfigValidationError("trade.quantity must be a positive integer")
+    if quantity is not None:
+        _positive_integer(quantity, "trade.quantity")
     if max_position_value is not None:
         _number(max_position_value, "trade.max_position_value", positive=True)
     position_type = trade.get("position_type", "POSITIONAL")
@@ -204,9 +211,7 @@ def validate_config(config: dict[str, Any]) -> None:
     if expiry_exit is not None:
         if not isinstance(expiry_exit, dict):
             raise ConfigValidationError("trade.expiry_exit must be a mapping")
-        enabled = expiry_exit.get("enabled", True)
-        if not isinstance(enabled, bool):
-            raise ConfigValidationError("trade.expiry_exit.enabled must be boolean")
+        enabled = _boolean(expiry_exit.get("enabled", True), "trade.expiry_exit.enabled")
         days_before = expiry_exit.get("trading_days_before", 1)
         if (
             isinstance(days_before, bool)
@@ -216,7 +221,7 @@ def validate_config(config: dict[str, Any]) -> None:
             raise ConfigValidationError(
                 "trade.expiry_exit.trading_days_before must be a non-negative integer"
             )
-        _hhmm(expiry_exit.get("time", "23:00"), "trade.expiry_exit.time")
+        expiry_time = _hhmm(expiry_exit.get("time", "23:00"), "trade.expiry_exit.time")
         contracts = expiry_exit.get("contracts", {})
         if not isinstance(contracts, dict):
             raise ConfigValidationError("trade.expiry_exit.contracts must be a mapping")
@@ -249,9 +254,7 @@ def validate_config(config: dict[str, Any]) -> None:
 
     risk = _mapping(config, "risk")
     _number(_require(risk, "max_loss", "risk"), "risk.max_loss")
-    max_trades = _require(risk, "max_trades_per_day", "risk")
-    if isinstance(max_trades, bool) or not isinstance(max_trades, int) or max_trades <= 0:
-        raise ConfigValidationError("risk.max_trades_per_day must be a positive integer")
+    _positive_integer(_require(risk, "max_trades_per_day", "risk"), "risk.max_trades_per_day")
     for key in ("risk_per_trade_pct", "stoploss_pct", "target_pct"):
         value = _require(risk, key, "risk")
         _number(value, f"risk.{key}")
@@ -264,9 +267,7 @@ def validate_config(config: dict[str, Any]) -> None:
             raise ConfigValidationError(
                 "risk.trailing_activation_pct must be between 0 and 100"
             )
-    atr_period = _require(risk, "trailing_atr_period", "risk")
-    if isinstance(atr_period, bool) or not isinstance(atr_period, int) or atr_period <= 0:
-        raise ConfigValidationError("risk.trailing_atr_period must be a positive integer")
+    _positive_integer(_require(risk, "trailing_atr_period", "risk"), "risk.trailing_atr_period")
     atr_interval = _require(risk, "trailing_atr_interval", "risk")
     if not isinstance(atr_interval, str) or atr_interval.lower() not in _VALID_ATR_INTERVALS:
         raise ConfigValidationError("risk.trailing_atr_interval must be 15m or 1d")
@@ -299,9 +300,7 @@ def validate_config(config: dict[str, Any]) -> None:
     _number(_require(engine, "loop_sleep_s", "engine"), "engine.loop_sleep_s", positive=True)
 
     reconnect = _mapping(config, "reconnect")
-    reconnect_enabled = _require(reconnect, "enabled", "reconnect")
-    if not isinstance(reconnect_enabled, bool):
-        raise ConfigValidationError("reconnect.enabled must be boolean")
+    reconnect_enabled = _boolean(_require(reconnect, "enabled", "reconnect"), "reconnect.enabled")
     initial_delay = _require(reconnect, "initial_delay_s", "reconnect")
     max_delay = _require(reconnect, "max_delay_s", "reconnect")
     _number(initial_delay, "reconnect.initial_delay_s", positive=True)
@@ -310,9 +309,7 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigValidationError(
             "reconnect.max_delay_s must not be lower than reconnect.initial_delay_s"
         )
-    auth_attempts = _require(reconnect, "auth_max_attempts", "reconnect")
-    if isinstance(auth_attempts, bool) or not isinstance(auth_attempts, int) or auth_attempts <= 0:
-        raise ConfigValidationError("reconnect.auth_max_attempts must be a positive integer")
+    _positive_integer(_require(reconnect, "auth_max_attempts", "reconnect"), "reconnect.auth_max_attempts")
 
     simulated = config.get("simulated")
     if simulated is not None:
@@ -332,10 +329,6 @@ def validate_config(config: dict[str, Any]) -> None:
         and expiry_exit.get("enabled", True)
         and str(session["schedule_type"]).upper() == "DAILY"
     ):
-        expiry_time = _hhmm(
-            expiry_exit.get("time", "23:00"),
-            "trade.expiry_exit.time",
-        )
         market_start = _hhmm(session["market_start"], "session.market_start")
         market_end = _hhmm(session["market_end"], "session.market_end")
         if not market_start <= expiry_time <= market_end:
@@ -368,9 +361,7 @@ def validate_config(config: dict[str, Any]) -> None:
                 raise ConfigValidationError("backtest.csv.data_file is required when enabled")
 
     persistence = _mapping(config, "persistence")
-    persistence_enabled = _require(persistence, "enabled", "persistence")
-    if not isinstance(persistence_enabled, bool):
-        raise ConfigValidationError("persistence.enabled must be boolean")
+    persistence_enabled = _boolean(_require(persistence, "enabled", "persistence"), "persistence.enabled")
     state_path = _require(persistence, "state_path", "persistence")
     if not isinstance(state_path, str) or not state_path.strip():
         raise ConfigValidationError("persistence.state_path must be a non-empty string")
@@ -380,9 +371,7 @@ def validate_config(config: dict[str, Any]) -> None:
     reports = config.get("reports", {})
     if not isinstance(reports, dict):
         raise ConfigValidationError("reports must be a mapping")
-    reports_enabled = reports.get("enabled", False)
-    if not isinstance(reports_enabled, bool):
-        raise ConfigValidationError("reports.enabled must be boolean")
+    reports_enabled = _boolean(reports.get("enabled", False), "reports.enabled")
     report_user = reports.get("user_id", "")
     if not isinstance(report_user, str):
         raise ConfigValidationError("reports.user_id must be a string")
@@ -393,13 +382,9 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigValidationError("reports.output_dir must be a non-empty string when enabled")
 
     logging_config = _mapping(config, "logging")
-    logging_enabled = _require(logging_config, "enabled", "logging")
-    if not isinstance(logging_enabled, bool):
-        raise ConfigValidationError("logging.enabled must be boolean")
+    logging_enabled = _boolean(_require(logging_config, "enabled", "logging"), "logging.enabled")
 
-    timestamp = _require(logging_config, "timestamp", "logging")
-    if not isinstance(timestamp, bool):
-        raise ConfigValidationError("logging.timestamp must be boolean")
+    _boolean(_require(logging_config, "timestamp", "logging"), "logging.timestamp")
 
     level = _require(logging_config, "level", "logging")
     if not isinstance(level, str) or level.upper() not in _VALID_LOG_LEVELS:

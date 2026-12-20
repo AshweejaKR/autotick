@@ -18,17 +18,16 @@ from autotick.models.market import MarketBar, MarketTick
 class HistoricalProvider(MarketDataProvider):
     """Shared normalized historical market-data provider."""
 
-    def __init__(self, bars: dict[tuple[str, str], list[MarketBar]] | None = None,
-                 *, timezone: str | None = None) -> None:
+    def __init__(self, bars: dict[tuple[str, str], list[MarketBar]] | None = None) -> None:
         self._bars = bars or {}
-        self._timezone = ZoneInfo(timezone) if timezone else None
+        self._timezone: ZoneInfo | None = None
         self._connected = False
         self._subscriptions: set[str] = set()
         self._current_time: datetime | None = None
 
     @classmethod
     def from_csv(cls, path: str, *, timezone: str = "Asia/Kolkata") -> "HistoricalProvider":
-        """Load normalized bars from a CSV historical-data file."""
+        """Read close-stamped bars, normalized to the configured exchange timezone."""
         bars: dict[tuple[str, str], list[MarketBar]] = {}
         zone = ZoneInfo(timezone)
         with open(path, newline="", encoding="utf-8") as file:
@@ -49,7 +48,9 @@ class HistoricalProvider(MarketDataProvider):
                 bars.setdefault((bar.symbol, row["interval"]), []).append(bar)
         for items in bars.values():
             items.sort(key=lambda item: item.timestamp)
-        return cls(bars, timezone=timezone)
+        provider = cls(bars)
+        provider._timezone = zone
+        return provider
 
     def connect(self) -> None:
         self._connected = True

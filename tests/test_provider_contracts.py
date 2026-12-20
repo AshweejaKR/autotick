@@ -269,41 +269,25 @@ def test_angelone_trade_time_and_auth_classification() -> None:
     )
 
 
-def test_angelone_none_read_retries_then_raises_connection_error(monkeypatch) -> None:
+@pytest.mark.parametrize("error_message,match", [
+    (None, "unavailable after retries"),
+    ("Couldn't parse the JSON response received from the server: b'not found'", "failed after retries"),
+], ids=["none-response", "malformed-json"])
+def test_angelone_read_retries_then_raises_connection_error(monkeypatch, error_message, match) -> None:
     session = object.__new__(AngelOneSession)
     session._throttle = lambda: None
     attempts = 0
 
-    def unavailable_read():
+    def read():
         nonlocal attempts
         attempts += 1
+        if error_message is not None:
+            raise RuntimeError(error_message)
         return None
 
     monkeypatch.setattr("autotick.providers.brokers.angelone.session.sleep", lambda _: None)
-
-    with pytest.raises(BrokerConnectionError, match="unavailable after retries"):
-        session.call(unavailable_read)
-
-    assert attempts == 3
-
-
-def test_angelone_malformed_json_read_enters_recovery(monkeypatch) -> None:
-    session = object.__new__(AngelOneSession)
-    session._throttle = lambda: None
-    attempts = 0
-
-    def malformed_read():
-        nonlocal attempts
-        attempts += 1
-        raise RuntimeError(
-            "Couldn't parse the JSON response received from the server: b'not found'"
-        )
-
-    monkeypatch.setattr("autotick.providers.brokers.angelone.session.sleep", lambda _: None)
-
-    with pytest.raises(BrokerConnectionError, match="failed after retries"):
-        session.call(malformed_read)
-
+    with pytest.raises(BrokerConnectionError, match=match):
+        session.call(read)
     assert attempts == 3
 
 
@@ -442,9 +426,11 @@ class _FailedReadClient:
     rmsLimit = position
 
 
-class _FailedReadSession:
-    def __init__(self) -> None:
-        self.client = _FailedReadClient()
+class _ReadSession:
+    def __init__(self, client, refresh_token=None) -> None:
+        self.client = client
+        if refresh_token is not None:
+            self.refresh_token = refresh_token
 
     def call(self, function, *args, **kwargs):
         return function(*args, **kwargs)
@@ -455,14 +441,6 @@ class _EmptyReadClient:
         return {"status": True, "message": "SUCCESS", "data": None}
 
     position = holding = tradeBook = orderBook
-
-
-class _EmptyReadSession:
-    def __init__(self) -> None:
-        self.client = _EmptyReadClient()
-
-    def call(self, function, *args, **kwargs):
-        return function(*args, **kwargs)
 
 
 class _NoneDataClient:
@@ -479,17 +457,8 @@ class _NoneDataClient:
         return {"status": True, "message": "SUCCESS", "data": None}
 
 
-class _NoneDataSession:
-    def __init__(self) -> None:
-        self.client = _NoneDataClient()
-        self.refresh_token = "refresh"
-
-    def call(self, function, *args, **kwargs):
-        return function(*args, **kwargs)
-
-
 def test_angelone_successful_empty_reads_return_empty_lists() -> None:
-    execution = AngelOneExecutionProvider(_EmptyReadSession())
+    execution = AngelOneExecutionProvider(_ReadSession(_EmptyReadClient()))
 
     assert execution.get_orders() == []
     assert execution.get_positions() == []
@@ -498,7 +467,7 @@ def test_angelone_successful_empty_reads_return_empty_lists() -> None:
 
 
 def test_angelone_required_account_data_cannot_be_none() -> None:
-    session = _NoneDataSession()
+    session = _ReadSession(_NoneDataClient(), refresh_token="refresh")
     account = AngelOneAccountProvider(session)
 
     with pytest.raises(BrokerConnectionError, match="profile read returned invalid data"):
@@ -508,7 +477,7 @@ def test_angelone_required_account_data_cannot_be_none() -> None:
 
 
 def test_angelone_required_margin_data_cannot_be_none() -> None:
-    execution = AngelOneExecutionProvider(_NoneDataSession())
+    execution = AngelOneExecutionProvider(_ReadSession(_NoneDataClient(), refresh_token="refresh"))
 
     with pytest.raises(BrokerConnectionError, match="RMS margin read returned invalid data"):
         execution._available_margin()
@@ -531,14 +500,14 @@ def test_angelone_session_data_cannot_be_none(operation: str) -> None:
 
 
 def test_angelone_failed_position_read_does_not_look_empty() -> None:
-    execution = AngelOneExecutionProvider(_FailedReadSession())
+    execution = AngelOneExecutionProvider(_ReadSession(_FailedReadClient()))
 
     with pytest.raises(BrokerConnectionError, match="positions read failed"):
         execution.get_positions()
 
 
 def test_angelone_failed_rms_read_enters_broker_recovery() -> None:
-    account = AngelOneAccountProvider(_FailedReadSession())
+    account = AngelOneAccountProvider(_ReadSession(_FailedReadClient()))
 
     with pytest.raises(BrokerConnectionError, match="RMS read failed"):
         account.get_balance()

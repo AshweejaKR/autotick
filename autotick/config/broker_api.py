@@ -38,11 +38,7 @@ class BrokerApiSettings:
         mode = options.get("mode", "production")
         if mode not in ("production", "local_debug"):
             raise ValueError("logging.broker_api.mode must be production or local_debug")
-        if mode == "local_debug" and (
-            os.environ.get("AUTOTICK_ENV", "production").lower() not in {"local", "test"}
-            or trading_mode.lower() not in {"paper", "readonly", "backtest", "replay"}
-        ):
-            raise ValueError("local_debug requires AUTOTICK_ENV=local/test and a non-Live mode")
+        cls._validate_environment(mode, trading_mode)
         enabled = options.get("enabled", True)
         if not isinstance(enabled, bool):
             raise ValueError("logging.broker_api.enabled must be boolean")
@@ -76,7 +72,11 @@ class BrokerApiSettings:
         )
 
     def validate_environment(self, trading_mode: str) -> None:
-        if self.debug and (
+        self._validate_environment(self.mode, trading_mode)
+
+    @staticmethod
+    def _validate_environment(mode: str, trading_mode: str) -> None:
+        if mode == "local_debug" and (
             os.environ.get("AUTOTICK_ENV", "production").lower() not in {"local", "test"}
             or trading_mode.lower() not in {"paper", "readonly", "backtest", "replay"}
         ):

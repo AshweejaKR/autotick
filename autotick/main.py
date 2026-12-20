@@ -81,6 +81,10 @@ def _is_swing(config: dict) -> bool:
     return str(config["strategy"]).strip().lower() == "swing"
 
 
+def _order_logger(order: Order):
+    return logger.error if order.status == OrderStatus.REJECTED else logger.info
+
+
 def _log_exit_status(
     symbol: str,
     exchange: str,
@@ -498,12 +502,7 @@ def _process_symbols(
                         providers.account.get_balance(),
                     )
                 else:
-                    log_order = (
-                        logger.error
-                        if order.status == OrderStatus.REJECTED
-                        else logger.info
-                    )
-                    log_order(
+                    _order_logger(order)(
                         "%s EXPIRY_EXIT %s order %s: %s qty=%s expiry=%s "
                         "status=%s",
                         mode.upper(),
@@ -604,12 +603,7 @@ def _process_symbols(
                         tick.exchange,
                     )
             else:
-                log_order = (
-                    logger.error
-                    if order.status == OrderStatus.REJECTED
-                    else logger.info
-                )
-                log_order(
+                _order_logger(order)(
                     "%s %s %s order %s: %s qty=%s exit_price=%.2f status=%s",
                     mode.upper(),
                     reason,
@@ -742,10 +736,7 @@ def _process_symbols(
                 providers.account.get_balance(),
             )
         else:
-            log_order = (
-                logger.error if order.status == OrderStatus.REJECTED else logger.info
-            )
-            log_order(
+            _order_logger(order)(
                 "%s %s order %s: %s qty=%s entry_price=%.2f status=%s funds=%.2f",
                 mode.upper(),
                 order.side.value,

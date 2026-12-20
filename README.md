@@ -3,12 +3,8 @@
 Python 3.10+ algorithmic trading framework for AngelOne (SmartAPI), NSE/MCX,
 with CSV Swing and GoldPetal ORB strategies.
 
-| Mode | Market data | Execution |
-| --- | --- | --- |
-| Live | Broker | Real orders |
-| Paper | Broker | Simulated |
-| Backtest | Historical CSV | Simulated |
-| Replay | Historical CSV | Simulated with replay timing |
+Live places real broker orders; Paper, Backtest and Replay simulate orders.
+See the provider mapping in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Features: risk sizing, stop-loss/target/ATR trailing, SQLite recovery, order
 reconciliation, automatic Swing watchlist cleanup, reports and broker API logs.

@@ -351,7 +351,7 @@ def test_exception_response_object_is_captured_without_http_hook(audit_factory):
     assert row["response_available"] and row["broker_error_code"] == "AB4036"
 
 
-def test_raw_body_limit_and_binary_capture(audit_factory):
+def test_raw_body_limit_and_binary_capture():
     from autotick.providers.brokers.angelone.http_capture import raw_body
     assert raw_body(b"abcdefgh", 3) == {"body": "abc", "encoding": "utf-8", "size_bytes": 8, "truncated": True}
     assert raw_body(b"\xff\x00", 0)["encoding"] == "base64"

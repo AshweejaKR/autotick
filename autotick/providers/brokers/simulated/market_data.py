@@ -26,9 +26,6 @@ class SimulatedMarketDataProvider(MarketDataProvider):
     ) -> None:
         self.session = session
         self.exchange = exchange.upper()
-        self._lock = self.session.state.lock
-        self._ticks = self.session.state.ticks
-        self._bars = self.session.state.bars
         self._subscriptions = self.session.state.subscriptions
         self.session.set_market_data(self)
 
