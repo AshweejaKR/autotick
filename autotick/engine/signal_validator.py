@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 00:19:15 2026
-
-@author: ashwe
-
-Structural validation for strategy-generated signals before engine processing.
-"""
+"""Structural validation for strategy-generated signals before engine processing."""
 
 from __future__ import annotations
 

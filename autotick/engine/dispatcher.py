@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 23 23:02:28 2026
-
-@author: ashwe
-
-Normalized event registration and dispatch for AutoTick.
-"""
+"""Normalized event registration and dispatch for AutoTick."""
 
 from __future__ import annotations
 

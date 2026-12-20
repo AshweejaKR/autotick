@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 22:07:58 2026
-
-@author: ashwe
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
