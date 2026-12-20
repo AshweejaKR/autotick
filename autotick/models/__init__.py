@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Sun Aug 23 18:15:19 2026
-
-@author: ashwe
-"""
-
 from autotick.models.account import Account
 from autotick.models.event import Event, EventType
 from autotick.models.market import ContractInfo, MarketBar, MarketTick

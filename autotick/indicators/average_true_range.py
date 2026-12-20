@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Thu Sep 03 2026
-
-@author: ashwe
-
-Average true range indicator for AutoTick.
-"""
+"""Average true range indicator for AutoTick."""
 
 from __future__ import annotations
 

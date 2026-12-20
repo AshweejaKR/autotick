@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 00:19:15 2026
-
-@author: ashwe
-
-Simple moving average indicator for AutoTick.
-"""
+"""Simple moving average indicator for AutoTick."""
 
 from __future__ import annotations
 

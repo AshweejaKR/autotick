@@ -1,11 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Mon Aug 24 00:19:15 2026
-
-@author: ashwe
-
-Base contract for AutoTick indicators.
-"""
+"""Base contract for AutoTick indicators."""
 
 from __future__ import annotations
 
