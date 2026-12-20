@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Wed Sep 17 2026
-
-@author: ashwe
-"""
-
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone

@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Wed Sep 30 2026
-
-@author: ashwe
-"""
-
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock

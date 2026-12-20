@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Wed Sep 30 2026
-
-@author: ashwe
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
