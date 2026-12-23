@@ -11,6 +11,8 @@ from autotick.models.market import MarketBar, MarketTick
 class HistoricalProvider(MarketDataProvider):
     """Shared normalized historical market-data provider."""
 
+    bars_close_stamped = True
+
     def __init__(self, bars: dict[tuple[str, str], list[MarketBar]] | None = None) -> None:
         self._bars = bars or {}
         self._timezone: ZoneInfo | None = None

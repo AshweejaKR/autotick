@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from math import isfinite
 
 from autotick.models.order import Order, OrderSide
 
@@ -36,7 +37,7 @@ class RiskManager:
         self.persistence_failed = False
 
     def position_size(self, price: float, margin_aware: bool = False) -> int:
-        if price <= 0 or self.stoploss_pct <= 0:
+        if not isfinite(price) or price <= 0 or self.stoploss_pct <= 0:
             return 0
         trade_capital = (
             min(self.capital, self.max_position_value)
@@ -45,17 +46,19 @@ class RiskManager:
         )
         risk_amount = trade_capital * self.risk_pct / 100
         risk_per_unit = price * self.stoploss_pct / 100
-        if margin_aware:
-            if self.quantity is not None:
-                return max(0, min(self.quantity, int(risk_amount / risk_per_unit)))
-            if self.max_position_value is not None:
-                return max(0, min(int(trade_capital / price), int(risk_amount / risk_per_unit)))
-            return int(risk_amount / risk_per_unit)
-        elif self.max_position_value is not None:
-            quantity_limit = int(trade_capital / price)
-        else:
-            quantity_limit = int(self.quantity or 0)
-        return min(quantity_limit, int(risk_amount / risk_per_unit))
+        if not isfinite(risk_amount) or risk_per_unit <= 0:
+            return 0
+        risk_units = risk_amount / risk_per_unit
+        if not isfinite(risk_units):
+            return 0
+        limits = [risk_units]
+        if self.quantity is not None:
+            limits.append(self.quantity)
+        if self.max_position_value is not None:
+            limits.append(trade_capital / price)
+        elif not margin_aware and self.quantity is None:
+            return 0
+        return max(0, int(min(limits)))
 
     def validate_order(
         self,
@@ -64,7 +67,7 @@ class RiskManager:
         margin_aware: bool = False,
     ) -> Order:
         current_price = price if price is not None else order.price
-        if current_price is None or current_price <= 0:
+        if current_price is None or not isfinite(current_price) or current_price <= 0:
             raise ValueError("Current price must be greater than zero")
         if not self.can_trade(current_price, margin_aware):
             raise RuntimeError("Trading blocked by daily risk limits")
@@ -103,6 +106,10 @@ class RiskManager:
         direction = 1 if side == OrderSide.BUY else -1
         return entry_price * (1 + direction * activation_pct / 100)
 
+    def fixed_target(self, entry_price: float, side: OrderSide) -> float:
+        direction = 1 if side == OrderSide.BUY else -1
+        return entry_price + direction * entry_price * self.target_pct / 100
+
     @property
     def trailing_enabled(self) -> bool:
         return self.trailing_atr_multiplier > 0
@@ -113,7 +120,7 @@ class RiskManager:
         atr: float,
         side: OrderSide = OrderSide.BUY,
     ) -> float:
-        if atr <= 0:
+        if not isfinite(atr) or atr <= 0:
             raise ValueError("ATR must be greater than zero")
         direction = -1 if side == OrderSide.BUY else 1
         return best_price + direction * atr * self.trailing_atr_multiplier
@@ -177,4 +184,8 @@ class RiskManager:
         )
 
     def update(self, capital: float) -> None:
-        self.capital = max(0.0, float(capital))
+        try:
+            value = float(capital)
+        except (TypeError, ValueError, OverflowError):
+            value = 0.0
+        self.capital = max(0.0, value) if isfinite(value) else 0.0

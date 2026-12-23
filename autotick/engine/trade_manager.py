@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
+from math import isfinite
 from uuid import uuid4
 
 from autotick.engine.risk_manager import RiskManager
@@ -151,6 +152,15 @@ class TradeManager:
             status_updated_at=order.status_updated_at or datetime.now(),
             filled_quantity=filled_quantity or None,
         )
+        fill = updated
+        if changed_fill and previous_filled:
+            # Broker prices are cumulative weighted averages, not the last fill.
+            delta = filled_quantity - previous_filled
+            incremental = (float(updated.price) * filled_quantity
+                           - float(current.price) * previous_filled) / delta
+            if not isfinite(incremental) or incremental <= 0:
+                raise ValueError("Invalid incremental fill price")
+            fill = replace(updated, price=incremental)
         self.track_order(updated)
         if self._audit is not None:
             self._audit.record_order(updated)
@@ -160,9 +170,9 @@ class TradeManager:
             if updated.intent == OrderIntent.ENTRY:
                 if previous_filled == 0 and self.risk_manager is not None:
                     self.risk_manager.record_entry()
-                self._apply_entry_fill(updated, filled_quantity - previous_filled)
+                self._apply_entry_fill(fill, filled_quantity - previous_filled)
             else:
-                self._apply_exit_fill(updated, filled_quantity - previous_filled)
+                self._apply_exit_fill(fill, filled_quantity - previous_filled)
         if (
             updated.intent == OrderIntent.EXIT
             and status in {
@@ -238,10 +248,11 @@ class TradeManager:
         return active | {
             order.symbol
             for order in self._orders.values()
-            if order.intent == OrderIntent.ENTRY
-            and order.status in self._PENDING_OR_FILLED_ORDERS
-            and order.status_updated_at is not None
-            and order.status_updated_at.date() == trading_date
+            if order.status in self._PENDING_ORDERS
+            or (order.intent == OrderIntent.ENTRY
+                and order.status == OrderStatus.FILLED
+                and order.status_updated_at is not None
+                and order.status_updated_at.date() == trading_date)
         }
 
     def get_position(self, symbol: str, exchange: str) -> Position | None:
@@ -264,7 +275,6 @@ class TradeManager:
         return any(
             order.symbol == symbol
             and order.exchange == exchange
-            and order.intent == OrderIntent.ENTRY
             and order.status in self._PENDING_ORDERS
             for order in self._orders.values()
         )
@@ -300,7 +310,7 @@ class TradeManager:
         position = self._positions.get(key)
         levels = self._exit_levels.get(key)
         if (
-            price <= 0
+            not isfinite(price) or price <= 0
             or position is None
             or position.status != PositionStatus.OPEN
             or levels is None
@@ -348,7 +358,8 @@ class TradeManager:
         elif (is_long and price >= levels.target) or (
             not is_long and price <= levels.target
         ):
-            if self.risk_manager.trailing_enabled and trailing_atr is not None:
+            if (self.risk_manager.trailing_enabled and trailing_atr is not None
+                    and isfinite(trailing_atr) and trailing_atr > 0):
                 levels.highest_price = (
                     max(levels.highest_price, price)
                     if is_long
@@ -366,8 +377,12 @@ class TradeManager:
                     else min(levels.stop_loss, candidate)
                 )
                 return None
-            if self.risk_manager.trailing_enabled and self.risk_manager.target_pct == 0:
-                return None
+            if self.risk_manager.trailing_enabled:
+                target = self.risk_manager.fixed_target(position.average_price, entry_side)
+                if self.risk_manager.target_pct == 0 or (
+                    price < target if is_long else price > target
+                ):
+                    return None
             reason = "TARGET"
 
         if reason is None:
@@ -418,14 +433,14 @@ class TradeManager:
             average_price = (
                 existing.average_price * abs(existing.quantity) + price * quantity
             ) / abs(total_quantity)
-            position = self.update_position(
-                replace(
-                    existing,
-                    quantity=total_quantity,
-                    average_price=average_price,
-                    position_type=order.position_type,
-                )
+            # A late entry fill must not clear EXIT_PENDING while a sell/buy-to-cover works.
+            position = replace(
+                existing,
+                quantity=total_quantity,
+                average_price=average_price,
+                position_type=order.position_type,
             )
+            self._positions[key] = position
         else:
             position = self.open_position(
                 Position(
@@ -436,20 +451,22 @@ class TradeManager:
                     position_type=order.position_type,
                 )
             )
-        if self.risk_manager is not None and key not in self._exit_levels:
-            levels = _ExitLevels(
-                stop_loss=self.risk_manager.stop_loss(price, order.side),
-                target=self.risk_manager.target(price, order.side),
-                highest_price=price,
-            )
-            self._exit_levels[key] = levels
-            logger.debug(
-                "Entry levels %s: entry_price=%.2f stop_loss=%.2f target=%.2f",
-                order.symbol,
-                price,
-                levels.stop_loss,
-                levels.target,
-            )
+        if self.risk_manager is not None:
+            average = position.average_price
+            stop = self.risk_manager.stop_loss(average, order.side)
+            target = self.risk_manager.target(average, order.side)
+            levels = self._exit_levels.get(key)
+            if levels is None:
+                self._exit_levels[key] = _ExitLevels(stop, target, average)
+            else:
+                levels.stop_loss = stop
+                levels.target = target
+                if levels.trailing_stop is None:
+                    levels.highest_price = average
+                elif order.side == OrderSide.BUY:
+                    levels.trailing_stop = max(levels.trailing_stop, stop)
+                else:
+                    levels.trailing_stop = min(levels.trailing_stop, stop)
 
     def _apply_exit_fill(self, order: Order, quantity: int) -> None:
         key = (order.symbol, order.exchange)
@@ -467,13 +484,15 @@ class TradeManager:
             quantity=remaining,
             realized_pnl=position.realized_pnl + pnl,
             unrealized_pnl=0.0,
-            status=PositionStatus.CLOSED if closed else PositionStatus.EXIT_PENDING,
+            status=(PositionStatus.CLOSED if closed else
+                    PositionStatus.EXIT_PENDING if order.status in self._PENDING_ORDERS
+                    else PositionStatus.OPEN),
         )
         if self.risk_manager is not None:
             self.risk_manager.record_realized_pnl(pnl)
         if closed:
             self._exit_levels.pop(key, None)
-            self._report_completed_trade(order, pnl)
+            self._report_completed_trade(order, position.realized_pnl + pnl)
 
     def _report_completed_trade(self, exit_order: Order, pnl: float) -> None:
         if self._reporter is None:

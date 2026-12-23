@@ -1,7 +1,7 @@
 # AutoTick
 
 Python 3.10+ algorithmic trading framework for AngelOne (SmartAPI), NSE/MCX,
-with CSV Swing and GoldPetal ORB strategies.
+with CSV Swing, GoldPetal ORB and simple strategies.
 
 Live places real broker orders; Paper, Backtest and Replay simulate orders.
 See the provider mapping in [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -25,4 +25,4 @@ branch has offline regression coverage but is not approved for Live deployment.
 - `autotick/persistence/`, `reports/`: recovery and output.
 - `tests/`: offline pytest suite; GitHub Actions runs it on push and pull request.
 
-Never commit credentials, runtime watchlists, SQLite state or private logs.
+Never commit credentials, runtime watchlists (including timestamped imports), SQLite state or private logs. Audit existing saved quantities before reuse; see [QUICK_START.md](QUICK_START.md).

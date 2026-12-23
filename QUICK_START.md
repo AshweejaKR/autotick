@@ -29,7 +29,7 @@ file's directory**, not the shell's working directory.
 | `mode` | paper, live, backtest, replay |
 | `broker`, `strategy`, `market.exchange` | angelone, swing, NSE (default); strategies: swing, mcx_goldpetal_orb, simple |
 | `strategy_config.csv_file` | swing_watchlist.csv; Swing symbols come from CSV |
-| `capital`, `trade.max_position_value` or `trade.quantity` | Configured capital and sizing limits |
+| `capital`, `trade.max_position_value` and/or `trade.quantity` | Both sizing caps apply when configured, even with broker margin |
 | `trade.position_type` | POSITIONAL (NSE DELIVERY) or INTRADAY |
 | `risk.max_loss`, `max_trades_per_day` | Daily risk/trade limits |
 | `risk.risk_per_trade_pct`, `stoploss_pct`, `target_pct` | Risk sizing and exit settings |
@@ -80,9 +80,10 @@ The empty header-only template cannot trigger entries.
 - Live removes a managed BUY only after fully filled, state durably saved and
   an active position exists; rejected/partial/pending rows stay. Active trades
   remain monitored independently. Paper/Backtest/Replay do not consume Live rows.
-- If the master CSV is missing or invalid at startup, market-open reload or entry setup, Swing entries are disabled
+- If the master CSV is missing or invalid at startup, market-open reload, entry setup or pre-order validation of a cached trigger, Swing entries are disabled
   for that run, but saved/reconciled positions stay subscribed and protected by
   exit monitoring. Restore the CSV and restart; review any persisted risk kill switch before allowing entries.
+- A removed symbol or a raised trigger blocks an entry based on stale data. Working orders keep their subscriptions after partial exits until resolved.
 - Use one runner per master CSV. Do not edit it while running; imports wait for
   restart. If a write fails or a position closed externally, review retained rows.
 - Windows watchlist builder: run
@@ -160,9 +161,36 @@ Check changes and restore watchlist if removed; never overwrite live data.
 Reinstall with `python -m pip install -e ".[test]"`, run pytest, then restart
 in Paper. Do not force-reset a dirty checkout. Avoid duplicate runners.
 
+### Existing state audit (F7) — before reuse
+
+Stop the runner and use a private, consistent SQLite backup (including uncheckpointed
+WAL data). Run the following against the backup, not the operating database:
+
+```bash
+python -m autotick.state_audit /path/to/state-backup.db
+```
+
+The audit reads snapshots without changing them, compares signed cumulative
+order fills to saved managed quantities and flags working orders or mismatches.
+An exit code of 1 requires investigation; 0 only means no local quantity
+mismatch was detected. Cross-check independently with actual broker order/trade
+history and manual trades before any restart with existing state. Do not
+automatically repair, delete, or blindly reuse the database. B2 remains deferred
+until five successful Paper-day logs and explicit approval.
+
+### Exit protection
+
+Fixed SL and target/activation levels use the managed weighted entry price.
+Once trailing activates, its ATR is frozen and its stop never loosens.
+If ATR is unavailable at the activation threshold, the actual configured
+target is the fallback; target_pct = 0 leaves fixed SL active. Historical
+15-minute timestamps are candle closes, not candle opens. Stops are polled
+by software; delayed quotes, outages and market closures can prevent timely
+exits, and the trigger price is not a guaranteed fill price.
+
 ## 6. Broker API logs (same default.yaml)
 
-- **Every error/exception/rejection logs every attempt, without count/time sampling.**
+- **With broker API audit enabled and the log sink operational, errors/exceptions/rejections are unsampled.**
   Logs include input, available broker response, code, HTTP status, latency and
   exception. When no response arrives it is marked unavailable; unsafe unstructured bodies
   are omitted in production.

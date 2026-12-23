@@ -6,6 +6,7 @@ import argparse
 from contextlib import suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from math import isfinite
 from threading import Event
 from time import monotonic, sleep
 from uuid import uuid4
@@ -18,6 +19,7 @@ from autotick.engine import (
     SignalValidator,
     TradeManager,
 )
+from autotick.engine.signal_validator import SignalValidationError
 from autotick.engine.expiry import ExpiryState, resolve_expiry_state
 from autotick.indicators import AverageTrueRange
 from autotick.models import (
@@ -151,7 +153,7 @@ class SwingWatchlistError(ValueError):
 def _setup_strategy(providers, symbol: str, config: dict) -> Strategy | None:
     """Create one strategy when its tick and completed daily bars are ready."""
     strategy = _new_strategy(config)
-    tick = providers.market_data.get_tick(symbol)
+    tick = _valid_tick(providers, symbol)
     if tick is None:
         return None
 
@@ -225,7 +227,8 @@ def _remove_closed_swing_symbols(
     """Unsubscribe Swing symbols once a reconciled or immediate exit closes them."""
     for symbol in list(symbols):
         position = trades.get_position(symbol, exchange)
-        if position is None or position.status != PositionStatus.CLOSED:
+        if (position is None or position.status != PositionStatus.CLOSED
+                or trades.has_active_trade(symbol, exchange)):
             continue
         providers.market_data.unsubscribe([symbol])
         symbols.remove(symbol)
@@ -321,18 +324,26 @@ def _trailing_atr(providers, risk: RiskManager, symbol: str, now: datetime | Non
     if not risk.trailing_enabled or now is None:
         return None
     interval = risk.trailing_atr_interval
-    bars = providers.market_data.get_bars(symbol, interval)
+    try:
+        bars = providers.market_data.get_bars(symbol, interval)
+    except (TypeError, ValueError, OverflowError, IndexError):
+        logger.warning("Invalid ATR bars for %s; fixed protection remains active", symbol)
+        return None
     if interval == "1d":
         completed = [bar for bar in bars if bar.timestamp.date() < now.date()]
     else:
+        delay = timedelta(0) if getattr(providers.market_data, "bars_close_stamped", False) is True else timedelta(minutes=15)
         completed = [
             bar
             for bar in bars
-            if _comparable_time(bar.timestamp) + timedelta(minutes=15)
+            if _comparable_time(bar.timestamp) + delay
             <= _comparable_time(now)
         ]
-    value = AverageTrueRange(risk.trailing_atr_period).calculate(completed)
-    if value is None:
+    value = None
+    if all(isfinite(v) and v > 0 for bar in completed for v in (bar.high, bar.low, bar.close)):
+        value = AverageTrueRange(risk.trailing_atr_period).calculate(completed)
+    if value is None or not isfinite(value) or value <= 0:
+        value = None
         fallback = (
             "target exit will be used"
             if risk.target_pct > 0
@@ -391,7 +402,7 @@ def _log_order(mode, reason, order, symbol, details, *args):
 def _process_entry(providers, symbol, tick, strategies, trades, risk, entered,
                    position_type, config, expiry_state, allow_entries):
     mode = config["mode"]
-    if not allow_entries:
+    if not allow_entries or getattr(risk, "kill_switch", False) is True:
         return
 
     if expiry_state.block_entry:
@@ -418,7 +429,12 @@ def _process_entry(providers, symbol, tick, strategies, trades, risk, entered,
 
     strategy = strategies.get(symbol)
     if strategy is None:
-        strategy = _setup_strategy(providers, symbol, config)
+        try:
+            strategy = _setup_strategy(providers, symbol, config)
+        except SwingWatchlistError as exc:
+            risk.activate_kill_switch()
+            logger.error("Swing setup rejected; new entries blocked: %s", exc)
+            return
         if strategy is None:
             return
         strategies[symbol] = strategy
@@ -431,7 +447,20 @@ def _process_entry(providers, symbol, tick, strategies, trades, risk, entered,
     }:
         return
 
-    SignalValidator.validate(signal)
+    try:
+        SignalValidator.validate(signal)
+    except SignalValidationError as exc:
+        logger.warning("Invalid entry signal for %s: %s", symbol, exc)
+        return
+    if _is_swing(config):
+        try:
+            trigger = load_swing_watchlist(config["strategy_config"]["csv_file"]).get(symbol.upper())
+        except (OSError, ValueError) as exc:
+            risk.activate_kill_switch()
+            logger.error("Swing watchlist invalid; new entries blocked: %s", exc)
+            return
+        if trigger is None or tick.ltp <= trigger:
+            return
     margin_aware = mode.lower() == "live" and bool(
         getattr(providers.execution, "uses_broker_margin", False)
     )
@@ -478,6 +507,17 @@ def _process_entry(providers, symbol, tick, strategies, trades, risk, entered,
                    order.price, order.status.value, providers.account.get_balance())
 
 
+def _valid_tick(providers, symbol):
+    try:
+        tick = providers.market_data.get_tick(symbol)
+        if tick is not None and isfinite(tick.ltp) and tick.ltp > 0:
+            return tick
+    except (TypeError, ValueError, OverflowError):
+        pass
+    logger.warning("Skipping invalid tick symbol=%s", symbol)
+    return None
+
+
 def _process_symbols(
     providers,
     symbols: list[str],
@@ -493,7 +533,7 @@ def _process_symbols(
     heartbeat_due = _is_swing(config) and _swing_heartbeat_due()
     heartbeat_parts: list[str] = []
     for symbol in list(symbols):
-        tick = providers.market_data.get_tick(symbol)
+        tick = _valid_tick(providers, symbol)
         if heartbeat_due:
             strategy = strategies.get(symbol)
             trigger = getattr(strategy, "trigger_price", None)
@@ -506,12 +546,7 @@ def _process_symbols(
             heartbeat_parts.append(
                 f"{symbol} ltp={ltp_text} trigger={trigger_text}"
             )
-        if tick is None or tick.ltp is None or tick.ltp <= 0:
-            logger.warning(
-                "Skipping invalid tick symbol=%s ltp=%s",
-                symbol,
-                getattr(tick, "ltp", None),
-            )
+        if tick is None:
             continue
 
         exit_prices = trades.get_exit_prices(symbol, tick.exchange)

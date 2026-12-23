@@ -45,7 +45,7 @@ def test_signal_and_risk_rules(make_config) -> None:
     risk = RiskManager(
         make_config(capital=100_000, quantity=10, max_position_value=5_000)
     )
-    assert risk.position_size(100) == 25
+    assert risk.position_size(100) == 10
     assert risk.stop_loss(100, OrderSide.BUY) == 98
     assert risk.stop_loss(100, OrderSide.SELL) == 102
     assert risk.target(100, OrderSide.BUY) == 105
@@ -119,8 +119,12 @@ def test_margin_aware_risk_uses_broker_quantity_limit(make_config) -> None:
     risk = RiskManager(config)
 
     assert risk.position_size(15_000) == 0
-    assert risk.position_size(15_000, margin_aware=True) == 3
+    assert risk.position_size(15_000, margin_aware=True) == 0
 
+    # Quantity-only configurations may use broker margin.
+    config["trade"].pop("max_position_value")
+    assert RiskManager(config).position_size(15_000, margin_aware=True) == 3
+    config["trade"]["max_position_value"] = 5_000
     config["trade"].pop("quantity")
     risk = RiskManager(config)
     assert risk.position_size(15_000, margin_aware=True) == 0

@@ -175,3 +175,11 @@ def test_weekly_schedule_no_longer_supported():
         validate_config(config)
     with pytest.raises(ValueError, match="schedule type"):
         CalendarSessionManager(config["session"])
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+def test_nonfinite_configuration_rejected(bad):
+    config = _goldpetal_config()
+    config["engine"]["loop_sleep_s"] = bad
+    with pytest.raises(ConfigValidationError, match="finite"):
+        validate_config(config)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from numbers import Real
 
 from autotick.models.signal import Signal, SignalType
@@ -38,5 +39,7 @@ class SignalValidator:
         if signal.price is not None:
             if isinstance(signal.price, bool) or not isinstance(signal.price, Real):
                 raise SignalValidationError("signal.price must be numeric when provided")
+            if not isfinite(signal.price):
+                raise SignalValidationError("signal.price must be finite")
             if signal.price <= 0:
                 raise SignalValidationError("signal.price must be greater than zero when provided")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from math import isfinite
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -41,6 +42,12 @@ def _mapping(config: dict[str, Any], key: str, path: str = "") -> dict[str, Any]
 def _number(value: Any, name: str, *, positive: bool = False) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ConfigValidationError(f"{name} must be a number")
+    try:
+        finite = isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ConfigValidationError(f"{name} must be finite")
     if positive and value <= 0:
         raise ConfigValidationError(f"{name} must be greater than 0")
 
