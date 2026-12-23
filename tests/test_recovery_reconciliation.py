@@ -182,3 +182,26 @@ def test_reconcile_never_adopts_manual_quantity(make_config, broker_qty, expecte
     assert managed.quantity == expected
     assert managed.average_price == 100
     assert "INFY-EQ" in result.blocked_symbols
+
+
+def test_reconciled_exit_uses_managed_quantity_not_account_total(make_config):
+    from dataclasses import replace
+    from autotick.models.position import PositionType
+
+    execution = _FakeLiveExecution([], [], [])
+    submitted = []
+    def fill(order):
+        submitted.append(order)
+        return replace(order, status=OrderStatus.FILLED, price=order.price or 100)
+    execution.place_order = fill
+    trades = TradeManager(execution, RiskManager(make_config()))
+    trades.create_order(Order("managed", "INFY-EQ", "NSE", OrderSide.BUY, 3, price=100))
+    execution.positions = [
+        Position("INFY-EQ", "NSE", 103, 200),
+        Position("INFY-EQ", "NSE", 50, 150, position_type=PositionType.INTRADAY),
+    ]
+    trades.reconcile_startup(date(2026, 12, 23))
+    order, reason = trades.monitor_exit("INFY-EQ", "NSE", 90)
+    assert reason == "STOP_LOSS"
+    assert submitted[-1].quantity == order.quantity == 3
+    assert trades.get_position("INFY-EQ", "NSE").status == PositionStatus.CLOSED

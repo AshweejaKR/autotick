@@ -1,4 +1,4 @@
-"""Validated, mutually exclusive broker API logging settings."""
+"""Validated sanitized broker API logging settings."""
 from __future__ import annotations
 
 import os
@@ -19,6 +19,7 @@ class BrokerApiSettings:
     intervals_s: dict[str, int] = field(default_factory=lambda: dict(INTERVALS))
     max_bytes: int = 20 * 1024 * 1024
     backup_count: int = 5
+
     def __post_init__(self) -> None:
         if self.mode != "production":
             raise ValueError("local_debug removed; logging.broker_api.mode must be production")

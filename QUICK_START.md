@@ -27,7 +27,7 @@ file's directory**, not the shell's working directory.
 | Setting | Purpose |
 | --- | --- |
 | `mode` | paper, live, backtest, replay |
-| `broker`, `strategy`, `market.exchange` | angelone, swing, NSE (default) |
+| `broker`, `strategy`, `market.exchange` | angelone, swing, NSE (default); strategies: swing, mcx_goldpetal_orb, simple |
 | `strategy_config.csv_file` | swing_watchlist.csv; Swing symbols come from CSV |
 | `capital`, `trade.max_position_value` or `trade.quantity` | Configured capital and sizing limits |
 | `trade.position_type` | POSITIONAL (NSE DELIVERY) or INTRADAY |
@@ -76,13 +76,13 @@ The empty header-only template cannot trigger entries.
 
 - Place `swing_watchlist_import_YYYYMMDD_HHMMSS.csv` files beside the master
   before startup. Imports add missing symbols, preserve existing triggers and
-  delete only successfully processed files. Invalid imports stop startup.
+  delete only successfully processed files. Invalid imports disable new Swing entries.
 - Live removes a managed BUY only after fully filled, state durably saved and
   an active position exists; rejected/partial/pending rows stay. Active trades
   remain monitored independently. Paper/Backtest/Replay do not consume Live rows.
-- If the master CSV is missing or invalid at startup, Swing entries are disabled
+- If the master CSV is missing or invalid at startup, market-open reload or entry setup, Swing entries are disabled
   for that run, but saved/reconciled positions stay subscribed and protected by
-  exit monitoring. Restore the CSV and restart before allowing new entries.
+  exit monitoring. Restore the CSV and restart; review any persisted risk kill switch before allowing entries.
 - Use one runner per master CSV. Do not edit it while running; imports wait for
   restart. If a write fails or a position closed externally, review retained rows.
 - Windows watchlist builder: run
@@ -171,7 +171,9 @@ in Paper. Do not force-reset a dirty checkout. Avoid duplicate runners.
   attempts; orderBook/tradeBook every 60s, candles/search every 300s, profile every
   900s, other endpoints every 300s (first eligible success then interval).
   Auth/master output is summarized. Tune with `logging.broker_api` settings.
-- Logs rotate at 20 MiB with five backups by default. Only sanitized production logging is supported. Remove legacy debug settings and use `mode: production` under `logging.broker_api`. Secure or remove old private raw logs separately; the application no longer creates them.
+- Logs rotate at 20 MiB with five backups by default. Only sanitized production logging is supported. Remove legacy `debug_retention_days` and `debug_max_body_bytes` settings, use `mode: production` under `logging.broker_api`, and clear any old `AUTOTICK_BROKER_API_MODE=local_debug` override. Secure or remove old private raw logs separately; the application no longer creates them.
+
+**Migration:** WEEKLY schedules and the manual provider test script were removed. Use DAILY or ALWAYS_OPEN. Reconciliation never expands the saved managed quantity to the account total; verify previously saved quantities against known AutoTick order fills before restarting, especially if you traded the same instrument manually. The broker reports aggregate positions, not ownership by runner.
 
 Before Live approval, complete [PLAN.md](PLAN.md)'s five-day Paper soak and
 remaining safety checks. No automatic order-write retry; investigate uncertain

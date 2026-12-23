@@ -388,9 +388,9 @@ def _log_order(mode, reason, order, symbol, details, *args):
         order.order_id, symbol, order.quantity, *args)
 
 
-def _process_entry(providers, tick, strategies, trades, risk, entered,
+def _process_entry(providers, symbol, tick, strategies, trades, risk, entered,
                    position_type, config, expiry_state, allow_entries):
-    symbol, mode = tick.symbol, config["mode"]
+    mode = config["mode"]
     if not allow_entries:
         return
 
@@ -646,7 +646,7 @@ def _process_symbols(
                            order.price, order.status.value)
             continue
 
-        _process_entry(providers, tick, strategies, trades, risk, entered,
+        _process_entry(providers, symbol, tick, strategies, trades, risk, entered,
                        position_type, config, expiry_state, allow_entries)
     if heartbeat_due:
         logger.info(

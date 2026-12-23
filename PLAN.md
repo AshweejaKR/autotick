@@ -18,6 +18,8 @@ Offline regression tests cover these paths; real-account behavior is unverified.
 - Rotate the previously exposed broker key; verify Windows ACL (PowerShell/Git Bash)
   and EC2 logs. Offline tests cover immediate partial exits, SQLite connection closure,
   exchange timezone conversion and CSV import interruption.
+- The persisted state loaders remain unchanged (B2 deferred until the user reviews
+  and approves five successful Paper-day logs).
 - Run full pytest and five complete Paper market days: confirm zero real broker
   orders, restart without duplicate entries, reconcile audit/report/state, and
   confirm daily Swing shutdown. Keep evidence; resolve failures before approval.

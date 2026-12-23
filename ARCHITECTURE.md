@@ -40,7 +40,7 @@ core from AngelOne and simulated execution.
 - New orders: NEW → VALIDATED → SUBMITTED → OPEN/PARTIAL → FILLED (an immediate fill may skip OPEN/PARTIAL).
 - Rejections, cancellations and expiry are terminal; an immediate broker rejection goes directly from VALIDATED to REJECTED. AB4036 is logged as a cautionary-listing rejection. Broker writes are not automatically retried; failed entries are blocked for the current session.
 - Fills update positions; `TradeManager` monitors stop-loss, target/ATR trailing and applicable expiry/intraday exits. Swing removes a CSV row only for a fully filled Live BUY with an active managed position and durable saved state; positions continue to be monitored.
-- `RecoveryManager` restores orders, positions, trades and risk state from SQLite and reconciles with the execution provider. `ReconnectManager` recovers broker sessions; persistence failures or unresolved writes block new entries or stop the run.
+- `RecoveryManager` restores orders, positions, trades and risk state from SQLite and reconciles with the execution provider without increasing managed quantities to match aggregate account holdings. `ReconnectManager` recovers broker sessions; persistence failures or unresolved writes block new entries or stop the run.
 - `BrokerApiAudit` captures AngelOne calls. Production masks secrets and samples frequent successes; errors are unsampled. Raw credential logging is no longer supported.
 
 

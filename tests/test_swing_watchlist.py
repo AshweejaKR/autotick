@@ -255,3 +255,55 @@ def test_duplicate_master_rows_still_rejected(tmp_path):
     path = _csv(tmp_path, "swing_watchlist.csv", "INFY-EQ,100\ninfy-eq,200\n")
     with pytest.raises(ValueError, match="Duplicate swing symbol"):
         load_swing_watchlist(path)
+
+
+
+@pytest.mark.parametrize("when", ["reload", "setup"])
+@pytest.mark.parametrize("state", ["missing", "invalid"])
+def test_realtime_watchlist_loss_executes_managed_stop_loss(tmp_path, make_config, monkeypatch, when, state):
+    from datetime import timedelta
+    from autotick.models.order import OrderIntent, OrderStatus
+    from autotick.models.position import PositionType
+
+    path = _csv(tmp_path, "swing_watchlist.csv", "TCS-EQ,100\n")
+    config = make_config()
+    config.update(strategy="swing", strategy_config={"csv_file": str(path)},
+                  engine={"loop_sleep_s": 2}, session={"only_market_hours": True})
+    clock = [datetime(2026, 12, 23, 15, 29, 58, tzinfo=ZoneInfo("Asia/Kolkata"))]
+    session = SimulatedSession()
+    market = SimulatedMarketDataProvider(session)
+    account = SimulatedAccountProvider(session, config["capital"])
+    execution = SimulatedExecutionProvider(session)
+    risk = RiskManager(config)
+    trades = TradeManager(execution, risk)
+    calendar = CalendarSessionManager()
+    monkeypatch.setattr(calendar, "now", lambda: clock[0])
+    monkeypatch.setattr(main_module, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + timedelta(seconds=seconds)))
+    providers = ProviderBundle(market, account, execution, calendar)
+    market.set_tick(MarketTick("INFY-EQ", "NSE", 100, 1, clock[0]))
+    trades.create_order(Order("managed", "INFY-EQ", "NSE", OrderSide.BUY, 1))
+    market.set_tick(MarketTick("INFY-EQ", "NSE", 90, 1, clock[0]))
+    market.set_tick(MarketTick("TCS-EQ", "NSE", 110, 1, clock[0]))
+    symbols = ["INFY-EQ", "TCS-EQ"]
+    market.subscribe(symbols)
+
+    def damage():
+        if state == "missing":
+            path.unlink()
+        else:
+            path.write_text("invalid,header\n", encoding="utf-8")
+    if when == "reload":
+        damage()
+    else:
+        reload = main_module._reload_swing_symbols
+        def reload_then_damage(*args):
+            reload(*args)
+            damage()
+        monkeypatch.setattr(main_module, "_reload_swing_symbols", reload_then_damage)
+
+    main_module._run_realtime(providers, config, symbols, trades, risk, PositionType.POSITIONAL)
+    assert risk.kill_switch
+    assert trades.get_position("INFY-EQ", "NSE").status == PositionStatus.CLOSED
+    assert trades.get_position("TCS-EQ", "NSE") is None
+    exits = [o for o in trades.get_orders() if o.intent == OrderIntent.EXIT]
+    assert len(exits) == 1 and exits[0].status == OrderStatus.FILLED

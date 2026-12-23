@@ -614,13 +614,13 @@ class TradeManager:
             else:
                 unresolved_orders += 1
 
-        provider_positions: dict[tuple[str, str], Position] = {}
+        provider_positions: dict[tuple[str, str, PositionType], Position] = {}
         for position in self.execution.get_positions():
             if position.quantity != 0:
-                provider_positions[self._position_key(position)] = position
+                provider_positions[(*self._position_key(position), position.position_type)] = position
         for position in self.execution.get_holdings():
             if position.quantity != 0:
-                provider_positions.setdefault(self._position_key(position), position)
+                provider_positions.setdefault((*self._position_key(position), position.position_type), position)
 
         managed_keys = {
             key
@@ -628,22 +628,23 @@ class TradeManager:
             if position.quantity != 0
             and position.status in self._ACTIVE_POSITIONS
         }
-        unknown_position_keys = set(provider_positions) - managed_keys
+        managed_products = {(*key, self._positions[key].position_type) for key in managed_keys}
+        unknown_position_keys = set(provider_positions) - managed_products
         unknown_positions = len(unknown_position_keys)
         closed_positions = 0
         mismatched_symbols = set()
         for key in managed_keys:
             saved = self._positions[key]
-            provider_position = provider_positions.get(key)
+            provider_position = provider_positions.get((*key, saved.position_type))
             if provider_position is None:
                 self.close_position(*key)
                 closed_positions += 1
                 continue
-            if provider_position.quantity != saved.quantity or provider_position.position_type != saved.position_type:
+            if provider_position.quantity != saved.quantity:
                 mismatched_symbols.add(saved.symbol)
                 logger.warning("Managed position differs from broker symbol=%s managed=%s broker=%s; never adopting extra shares",
                                saved.symbol, saved.quantity, provider_position.quantity)
-            if saved.quantity * provider_position.quantity <= 0 or saved.position_type != provider_position.position_type:
+            if saved.quantity * provider_position.quantity <= 0:
                 self.close_position(*key)
                 closed_positions += 1
                 continue
@@ -683,7 +684,7 @@ class TradeManager:
             unresolved_orders=unresolved_orders,
             blocked_symbols=frozenset(
                 blocked_order_symbols | mismatched_symbols
-                | {symbol for symbol, _ in unknown_position_keys}
+                | {symbol for symbol, _, _ in unknown_position_keys}
             ),
         )
 
