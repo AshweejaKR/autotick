@@ -875,10 +875,11 @@ def _run_realtime(
                 logger.debug("_run_realtime balance=%s", balance)
                 risk.update(balance)
                 _reconcile_orders(trades, entered)
-                if swing_run and swing_watchlist_ready:
-                    entered.update(_consume_filled_swing_entries(
-                        config, trades, risk, persistence, trading_date,
-                    ))
+                if swing_run:
+                    if swing_watchlist_ready:
+                        entered.update(_consume_filled_swing_entries(
+                            config, trades, risk, persistence, trading_date,
+                        ))
                     _remove_closed_swing_symbols(
                         providers,
                         symbols,
