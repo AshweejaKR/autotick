@@ -43,7 +43,7 @@ from autotick.strategy.simple_strategy import SimpleStrategy
 from autotick.strategy.swing_strategy import (
     SwingStrategy, load_swing_watchlist, remove_filled_swing_symbols,
 )
-from autotick.utils.logger import configure_logging, get_logger, log_call
+from autotick.utils.logger import configure_logging, get_logger
 
 logger = get_logger(__name__)
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "config" / "default.yaml"
@@ -151,17 +151,10 @@ class SwingWatchlistError(ValueError):
 def _setup_strategy(providers, symbol: str, config: dict) -> Strategy | None:
     """Create one strategy when its tick and completed daily bars are ready."""
     strategy = _new_strategy(config)
-    logger.debug(
-        "_setup_strategy entry symbol=%s strategy_class=%s",
-        symbol,
-        type(strategy).__name__,
-    )
     tick = providers.market_data.get_tick(symbol)
     if tick is None:
-        logger.debug("_setup_strategy exit symbol=%s reason=no_tick", symbol)
         return None
 
-    logger.debug("_setup_strategy created symbol=%s strategy=%s", symbol, type(strategy).__name__)
     strategy.initialize(StrategyContext(providers.market_data, symbol, tick=tick))
     strategy.on_market_open()
     try:
@@ -172,13 +165,10 @@ def _setup_strategy(providers, symbol: str, config: dict) -> Strategy | None:
         raise SwingWatchlistError(str(exc)) from exc
     except RuntimeError as exc:
         logger.debug("Strategy waiting for %s data: %s", symbol, exc)
-        logger.debug("_setup_strategy exit symbol=%s reason=waiting", symbol)
         return None
-    logger.debug("_setup_strategy exit symbol=%s strategy=%s", symbol, type(strategy).__name__)
     return strategy
 
 
-@log_call()
 def _setup_strategies(
     providers,
     symbols: list[str],
@@ -192,7 +182,6 @@ def _setup_strategies(
     return strategies
 
 
-@log_call(log_result=True)
 def _place_order(
     trades: TradeManager,
     risk: RiskManager,
@@ -404,15 +393,7 @@ def _process_symbols(
     mode = config["mode"]
     heartbeat_due = _is_swing(config) and _swing_heartbeat_due()
     heartbeat_parts: list[str] = []
-    logger.debug(
-        "_process_symbols entry mode=%s symbols=%s strategies=%s entered=%s",
-        mode,
-        symbols,
-        sorted(strategies),
-        sorted(entered),
-    )
     for symbol in list(symbols):
-        logger.debug("_process_symbols symbol entry symbol=%s", symbol)
         tick = providers.market_data.get_tick(symbol)
         if heartbeat_due:
             strategy = strategies.get(symbol)
@@ -434,12 +415,6 @@ def _process_symbols(
             )
             continue
 
-        logger.debug(
-            "_process_symbols tick symbol=%s exchange=%s ltp=%s",
-            symbol,
-            tick.exchange,
-            tick.ltp,
-        )
         exit_prices = trades.get_exit_prices(symbol, tick.exchange)
         active_position = trades.get_position(symbol, tick.exchange)
         expiry_state = ExpiryState()
@@ -612,11 +587,9 @@ def _process_symbols(
                     order.price,
                     order.status.value,
                 )
-            logger.debug("_process_symbols symbol exit symbol=%s reason=exit_order", symbol)
             continue
 
         if not allow_entries:
-            logger.debug("Strategy skipped symbol=%s reason=intraday_square_off", symbol)
             continue
 
         if expiry_state.block_entry:
@@ -639,41 +612,21 @@ def _process_symbols(
         active_trade = trades.has_active_trade(symbol, tick.exchange)
         already_entered = symbol in entered
         if active_trade or already_entered:
-            logger.debug(
-                "Strategy skipped symbol=%s active_trade=%s already_entered=%s",
-                symbol,
-                active_trade,
-                already_entered,
-            )
             continue
 
         strategy = strategies.get(symbol)
         if strategy is None:
-            logger.debug("Strategy missing for %s; setup requested", symbol)
             strategy = _setup_strategy(providers, symbol, config)
             if strategy is None:
-                logger.debug("_process_symbols symbol exit symbol=%s reason=strategy_not_ready", symbol)
                 continue
             strategies[symbol] = strategy
 
-        logger.debug(
-            "Calling strategy.on_tick symbol=%s strategy=%s",
-            symbol,
-            type(strategy).__name__,
-        )
         strategy.context.tick = tick
         signal = strategy.on_tick(tick)
-        logger.debug(
-            "strategy.on_tick returned symbol=%s strategy=%s signal=%r",
-            symbol,
-            type(strategy).__name__,
-            signal,
-        )
         if signal is None or signal.signal_type not in {
             SignalType.BUY,
             SignalType.SELL,
         }:
-            logger.debug("_process_symbols symbol exit symbol=%s reason=no_entry_signal", symbol)
             continue
 
         SignalValidator.validate(signal)
@@ -742,14 +695,12 @@ def _process_symbols(
                 order.status.value,
                 providers.account.get_balance(),
             )
-        logger.debug("_process_symbols symbol exit symbol=%s order_status=%s", symbol, order.status.value)
     if heartbeat_due:
         logger.info(
             "SWING heartbeat active=%s %s",
             len(symbols),
             " | ".join(heartbeat_parts) if heartbeat_parts else "no symbols",
         )
-    logger.debug("_process_symbols exit")
 
 
 def _run_realtime(
@@ -775,36 +726,17 @@ def _run_realtime(
         else providers.calendar_session.now().date()
     )
     loop_sleep = float(config["engine"]["loop_sleep_s"])
-    loop_count = 0
     swing_run = _is_swing(config)
     market_closed_logged = False
     last_watchlist_date: date | None = None
-    logger.debug(
-        "_run_realtime entry symbols=%s trading_date=%s blocked=%s entered=%s loop_sleep=%s",
-        symbols,
-        trading_date,
-        sorted(blocked),
-        sorted(entered),
-        loop_sleep,
-    )
 
     while stop_event is None or not stop_event.is_set():
-        loop_count += 1
         now = providers.calendar_session.now()
         swing_close = providers.calendar_session.daily_market_end(now) if swing_run else None
         if swing_close is not None and now >= swing_close:
             logger.info("Configured market_end reached at %s; stopping Swing runner", now)
             break
         market_open = providers.calendar_session.is_market_open(now)
-        logger.debug(
-            "_run_realtime loop=%s now=%s market_open=%s strategies=%s entered=%s blocked=%s",
-            loop_count,
-            now,
-            market_open,
-            sorted(strategies or {}),
-            sorted(entered),
-            sorted(blocked),
-        )
         if config["session"]["only_market_hours"] and not market_open:
             next_open = providers.calendar_session.next_open(now)
             startup_wait = _startup_wait_seconds(
@@ -864,17 +796,14 @@ def _run_realtime(
                     last_watchlist_date = now.date()
 
             if strategies is None:
-                logger.debug("_run_realtime setting up strategies")
                 strategies = (
                     {}
                     if swing_run and not swing_watchlist_ready
                     else _setup_strategies(providers, symbols, config)
                 )
-                logger.debug("_run_realtime strategies ready=%s", sorted(strategies))
 
             if not config["session"]["only_market_hours"] or market_open:
                 balance = providers.account.get_balance()
-                logger.debug("_run_realtime balance=%s", balance)
                 risk.update(balance)
                 _reconcile_orders(trades, entered)
                 if swing_run:
@@ -980,7 +909,6 @@ def _run_realtime(
             sleep(wait_seconds)
         else:
             stop_event.wait(wait_seconds)
-    logger.debug("_run_realtime exit trading_date=%s loops=%s", trading_date, loop_count)
     return trading_date
 
 
@@ -993,7 +921,6 @@ def _run_historical(
     position_type: PositionType,
     persistence: RecoveryManager | None = None,
 ) -> date | None:
-    logger.debug("_run_historical entry symbols=%s", symbols)
     timestamps = providers.market_data.timestamps()
     strategies: dict[str, Strategy] = {}
     entered: set[str] = set()
@@ -1001,7 +928,6 @@ def _run_historical(
     last_processed_at = None
 
     for value in timestamps:
-        logger.debug("_run_historical loop timestamp=%s", value)
         providers.calendar_session.wait_until(value)
         providers.calendar_session.update_time(value)
         providers.market_data.update_time(value)
@@ -1049,7 +975,6 @@ def _run_historical(
         )
     if trading_date is not None:
         _save_state(persistence, risk, trading_date, last_processed_at)
-    logger.debug("_run_historical exit trading_date=%s", trading_date)
     return trading_date
 
 
@@ -1074,7 +999,6 @@ def _run_providers(
             "Recovery and exit monitoring will continue; restore the CSV and restart.",
             exc,
         )
-    logger.debug("_run_providers entry mode=%s symbols=%s", mode, symbols)
     state_manager = RecoveryManager(
         config,
         trades,
@@ -1129,19 +1053,12 @@ def _run_providers(
 
         startup_reconnected = False
         try:
-            logger.debug("_run_providers connecting market data")
             providers.market_data.connect()
-            logger.debug("_run_providers connecting account")
             providers.account.connect()
             recovery = (
                 persistence.recover(runtime_date)
                 if persistence is not None
                 else RecoveryResult(runtime_date)
-            )
-            logger.debug(
-                "_run_providers recovery complete entered=%s blocked=%s",
-                sorted(recovery.entered_symbols),
-                sorted(recovery.blocked_symbols),
             )
             if _is_swing(config):
                 symbols[:] = sorted(set(symbols) | set(recovery.entered_symbols))
@@ -1190,7 +1107,6 @@ def _run_providers(
                 config, trades, risk, persistence, runtime_date,
             )
         if mode in {"backtest", "replay"}:
-            logger.debug("_run_providers entering historical runner")
             runtime_date = _run_historical(
                 providers,
                 config,
@@ -1201,7 +1117,6 @@ def _run_providers(
                 persistence,
             )
         else:
-            logger.debug("_run_providers entering realtime runner")
             runtime_date = _run_realtime(
                 providers,
                 config,
@@ -1217,7 +1132,6 @@ def _run_providers(
                 swing_watchlist_ready,
             )
     finally:
-        logger.debug("_run_providers shutdown entry runtime_date=%s", runtime_date)
         if (
             persistence_ready
             and runtime_date is not None
@@ -1234,7 +1148,6 @@ def _run_providers(
             with suppress(Exception):
                 providers.broker_session.logout()
         logger.done("AutoTick provider shutdown completed")
-        logger.debug("_run_providers exit")
 
 
 def main(config_path: str | Path | None = None) -> None:
@@ -1254,22 +1167,10 @@ def main(config_path: str | Path | None = None) -> None:
         )
 
         mode = config["mode"].lower()
-        logger.debug(
-            "main entry config=%s strategy=%s",
-            config_path,
-            config["strategy"],
-        )
         logger.done("Configuration loaded from %s", config_path)
         logger.info("Starting mode=%s", mode.upper())
 
-        logger.debug("main creating providers mode=%s", mode)
         providers = ProviderFactory.create_bundle(mode, config)
-        logger.debug(
-            "main providers created market_data=%s account=%s execution=%s",
-            type(providers.market_data).__name__,
-            type(providers.account).__name__,
-            type(providers.execution).__name__,
-        )
         try:
             _run_providers(providers, config)
         finally:
@@ -1282,7 +1183,6 @@ def main(config_path: str | Path | None = None) -> None:
         logger.exception("AutoTick runner failed")
         raise
     finally:
-        logger.debug("main exit")
         print("..... main   end .....")
 
 

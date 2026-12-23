@@ -3,11 +3,9 @@ from __future__ import annotations
 """Centralized logging utilities for AutoTick."""
 
 import logging
-import time
-from functools import wraps
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Callable, TypeVar, cast
+from typing import Any, cast
 
 import pendulum as pdlm
 
@@ -28,7 +26,6 @@ COLOR_YELLOW = "\033[33m"
 COLOR_WHITE = "\033[37m"
 COLOR_GREEN = "\033[32m"
 
-F = TypeVar("F", bound=Callable[..., Any])
 
 
 class AutoTickLogger(logging.Logger):
@@ -168,66 +165,3 @@ def configure_logging(
 def get_logger(name: str) -> AutoTickLogger:
     """Return a named AutoTick logger."""
     return cast(AutoTickLogger, logging.getLogger(name))
-
-
-def log_call(
-    *,
-    log_args: bool = False,
-    log_result: bool = False,
-) -> Callable[[F], F]:
-    """Log call entry, optional args/result, failures, and elapsed time.
-
-    Avoid log_args/log_result for functions carrying passwords, tokens,
-    account identifiers, or other sensitive values.
-    """
-
-    def decorator(func: F) -> F:
-        func_logger = logging.getLogger(func.__module__)
-
-        @wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            start = time.perf_counter()
-
-            try:
-                if log_args:
-                    func_logger.debug(
-                        "%s called args=%r kwargs=%r",
-                        func.__qualname__,
-                        args,
-                        kwargs,
-                    )
-                else:
-                    func_logger.debug(
-                        "%s called",
-                        func.__qualname__,
-                    )
-
-                result = func(*args, **kwargs)
-
-                if log_result:
-                    func_logger.debug(
-                        "%s returned %r",
-                        func.__qualname__,
-                        result,
-                    )
-
-                return result
-
-            except Exception:
-                func_logger.exception(
-                    "%s failed",
-                    func.__qualname__,
-                )
-                raise
-
-            finally:
-                elapsed_ms = (time.perf_counter() - start) * 1000
-                func_logger.debug(
-                    "%s completed in %.2f ms",
-                    func.__qualname__,
-                    elapsed_ms,
-                )
-
-        return cast(F, wrapper)
-
-    return decorator
