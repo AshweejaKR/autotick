@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from autotick.config.secrets import load_secrets
@@ -54,6 +54,23 @@ def _boolean(value: Any, name: str) -> bool:
 def _positive_integer(value: Any, name: str) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ConfigValidationError(f"{name} must be a positive integer")
+
+
+
+def _positive_number(value: Any, name: str) -> None:
+    _number(value, name, positive=True)
+
+
+def _percentage(value: Any, name: str) -> None:
+    _number(value, name)
+    if not 0 <= value <= 100:
+        raise ConfigValidationError(f"{name} must be between 0 and 100")
+
+
+def _fields(config: dict, section: str, rules: dict[str, Callable]) -> None:
+    """Validate required independent fields in declaration order."""
+    for key, check in rules.items():
+        check(_require(config, key, section), f"{section}.{key}")
 
 
 def _hhmm(value: Any, name: str) -> time:
@@ -124,12 +141,12 @@ def _validate_session(session: dict[str, Any], position_type: str) -> None:
         if square_off is not None and not market_start <= square_off <= market_end:
             raise ConfigValidationError("session.square_off_time must be inside market hours")
 
-    _boolean(_require(session, "only_market_hours", "session"), "session.only_market_hours")
+    _fields(session, "session", {"only_market_hours": _boolean})
     startup_wait_minutes = session.get("startup_wait_minutes", 30)
     _number(startup_wait_minutes, "session.startup_wait_minutes")
     if startup_wait_minutes < 0:
         raise ConfigValidationError("session.startup_wait_minutes must not be negative")
-    _number(_require(session, "replay_speed", "session"), "session.replay_speed", positive=True)
+    _fields(session, "session", {"replay_speed": _positive_number})
 
 
 def validate_config(config: dict[str, Any]) -> None:
@@ -228,21 +245,17 @@ def validate_config(config: dict[str, Any]) -> None:
                 )
 
     risk = _mapping(config, "risk")
-    _number(_require(risk, "max_loss", "risk"), "risk.max_loss")
-    _positive_integer(_require(risk, "max_trades_per_day", "risk"), "risk.max_trades_per_day")
-    for key in ("risk_per_trade_pct", "stoploss_pct", "target_pct"):
-        value = _require(risk, key, "risk")
-        _number(value, f"risk.{key}")
-        if value < 0 or value > 100:
-            raise ConfigValidationError(f"risk.{key} must be between 0 and 100")
+    _fields(risk, "risk", {
+        "max_loss": _number,
+        "max_trades_per_day": _positive_integer,
+        "risk_per_trade_pct": _percentage,
+        "stoploss_pct": _percentage,
+        "target_pct": _percentage,
+    })
     trailing_activation_pct = risk.get("trailing_activation_pct")
     if trailing_activation_pct is not None:
-        _number(trailing_activation_pct, "risk.trailing_activation_pct")
-        if trailing_activation_pct < 0 or trailing_activation_pct > 100:
-            raise ConfigValidationError(
-                "risk.trailing_activation_pct must be between 0 and 100"
-            )
-    _positive_integer(_require(risk, "trailing_atr_period", "risk"), "risk.trailing_atr_period")
+        _percentage(trailing_activation_pct, "risk.trailing_activation_pct")
+    _fields(risk, "risk", {"trailing_atr_period": _positive_integer})
     atr_interval = _require(risk, "trailing_atr_interval", "risk")
     if not isinstance(atr_interval, str) or atr_interval.lower() not in _VALID_ATR_INTERVALS:
         raise ConfigValidationError("risk.trailing_atr_interval must be 15m or 1d")
@@ -272,19 +285,18 @@ def validate_config(config: dict[str, Any]) -> None:
             )
 
     engine = _mapping(config, "engine")
-    _number(_require(engine, "loop_sleep_s", "engine"), "engine.loop_sleep_s", positive=True)
+    _fields(engine, "engine", {"loop_sleep_s": _positive_number})
 
     reconnect = _mapping(config, "reconnect")
     reconnect_enabled = _boolean(_require(reconnect, "enabled", "reconnect"), "reconnect.enabled")
     initial_delay = _require(reconnect, "initial_delay_s", "reconnect")
     max_delay = _require(reconnect, "max_delay_s", "reconnect")
-    _number(initial_delay, "reconnect.initial_delay_s", positive=True)
-    _number(max_delay, "reconnect.max_delay_s", positive=True)
+    _fields(reconnect, "reconnect", {"initial_delay_s": _positive_number, "max_delay_s": _positive_number})
     if max_delay < initial_delay:
         raise ConfigValidationError(
             "reconnect.max_delay_s must not be lower than reconnect.initial_delay_s"
         )
-    _positive_integer(_require(reconnect, "auth_max_attempts", "reconnect"), "reconnect.auth_max_attempts")
+    _fields(reconnect, "reconnect", {"auth_max_attempts": _positive_integer})
 
     simulated = config.get("simulated")
     if simulated is not None:
@@ -357,9 +369,8 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigValidationError("reports.output_dir must be a non-empty string when enabled")
 
     logging_config = _mapping(config, "logging")
-    logging_enabled = _boolean(_require(logging_config, "enabled", "logging"), "logging.enabled")
-
-    _boolean(_require(logging_config, "timestamp", "logging"), "logging.timestamp")
+    _fields(logging_config, "logging", {"enabled": _boolean, "timestamp": _boolean})
+    logging_enabled = logging_config["enabled"]
 
     level = _require(logging_config, "level", "logging")
     if not isinstance(level, str) or level.upper() not in _VALID_LOG_LEVELS:
