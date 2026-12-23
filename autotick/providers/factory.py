@@ -25,16 +25,6 @@ from autotick.providers.historical import HistoricalProvider
 from autotick.providers.session_pool import BrokerSession, SessionPool
 
 
-@dataclass(frozen=True, slots=True)
-class ModeMapping:
-    """Describe provider and session choices for one trading mode."""
-
-    market_data: str
-    account: str
-    execution: str
-    session_timing: str
-
-
 @dataclass(slots=True)
 class ProviderBundle:
     """Group the mode-neutral providers consumed by the trading core."""
@@ -47,32 +37,15 @@ class ProviderBundle:
 
 
 class ProviderFactory:
-    """Resolve mode-specific provider wiring from one centralized mapping."""
+    """Resolve mode-specific provider wiring from explicit mode branches."""
 
     _session_pool = SessionPool()
-    _MODE_MAPPING: dict[str, ModeMapping] = {
-        "live": ModeMapping("broker", "broker", "broker", "realtime"),
-        "paper": ModeMapping("broker", "simulated", "simulated", "realtime"),
-        "backtest": ModeMapping("historical", "simulated", "simulated", "fast"),
-        "replay": ModeMapping("historical", "simulated", "simulated", "replay"),
-    }
-
-    @classmethod
-    def resolve_mode(cls, mode: str) -> ModeMapping:
-        """Return the provider mapping for a configured trading mode."""
-        if not isinstance(mode, str) or not mode.strip():
-            raise ValueError("mode must be a non-empty string")
-        try:
-            return cls._MODE_MAPPING[mode.strip().lower()]
-        except KeyError as exc:
-            supported = ", ".join(sorted(cls._MODE_MAPPING))
-            raise ValueError(f"Unsupported trading mode '{mode}'. Supported modes: {supported}") from exc
-
     @classmethod
     def create_bundle(cls, mode: str, config: dict[str, Any]) -> ProviderBundle:
         """Create the provider bundle for an implemented trading mode."""
+        if not isinstance(mode, str) or not mode.strip():
+            raise ValueError("mode must be a non-empty string")
         normalized = mode.strip().lower()
-        cls.resolve_mode(normalized)
         if not isinstance(config, dict):
             raise TypeError("config must be a dictionary")
 
@@ -82,7 +55,7 @@ class ProviderFactory:
             return cls._create_paper(config)
         if normalized in {"backtest", "replay"}:
             return cls._create_historical(normalized, config)
-        raise NotImplementedError(f"{normalized} mode is not implemented yet")
+        raise ValueError(f"Unsupported trading mode '{normalized}'")
 
     @classmethod
     def close_broker_session(cls, broker: str) -> None:
@@ -156,3 +129,4 @@ class ProviderFactory:
             calendar,
             broker_session,
         )
+

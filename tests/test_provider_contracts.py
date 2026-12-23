@@ -34,24 +34,6 @@ def _bar(timestamp: datetime, close: float) -> MarketBar:
     return MarketBar("INFY-EQ", "NSE", close - 1, close + 1, close - 2, close, 100, timestamp)
 
 
-@pytest.mark.parametrize(
-    ("mode", "market", "account", "execution", "timing"),
-    [
-        ("live", "broker", "broker", "broker", "realtime"),
-        ("paper", "broker", "simulated", "simulated", "realtime"),
-        ("backtest", "historical", "simulated", "simulated", "fast"),
-        ("replay", "historical", "simulated", "simulated", "replay"),
-    ],
-)
-def test_mode_contract(mode: str, market: str, account: str, execution: str, timing: str) -> None:
-    mapping = ProviderFactory.resolve_mode(mode)
-    assert (mapping.market_data, mapping.account, mapping.execution, mapping.session_timing) == (
-        market,
-        account,
-        execution,
-        timing,
-    )
-
 
 def test_historical_market_data_contract() -> None:
     start = datetime(2026, 9, 11, 9, 15, tzinfo=timezone.utc)
@@ -504,3 +486,18 @@ def test_angelone_failed_rms_read_enters_broker_recovery() -> None:
 
     with pytest.raises(BrokerConnectionError, match="RMS read failed"):
         account.get_balance()
+
+
+@pytest.mark.parametrize("mode, method", [("live", "_create_live"), ("paper", "_create_paper"),
+                                          ("backtest", "_create_historical"), ("replay", "_create_historical")])
+def test_factory_selects_actual_provider_branch(monkeypatch, mode, method):
+    from unittest.mock import Mock
+    builder = Mock()
+    monkeypatch.setattr(ProviderFactory, method, builder)
+    assert ProviderFactory.create_bundle(mode, {}) is builder.return_value
+    builder.assert_called_once_with(*((mode, {}) if method == "_create_historical" else ({},)))
+
+
+def test_factory_rejects_unknown_mode():
+    with pytest.raises(ValueError, match="Unsupported trading mode"):
+        ProviderFactory.create_bundle("typo", {})
