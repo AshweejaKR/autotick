@@ -49,11 +49,6 @@ class AngelOneMarketDataProvider(MarketDataProvider):
         self._subscriptions.difference_update(normalized)
         self._desired_subscriptions.difference_update(normalized)
 
-    def restore_subscriptions(self) -> None:
-        """Restore every desired polling subscription after reconnect."""
-        self._subscriptions.clear()
-        self.subscribe(sorted(self._desired_subscriptions))
-
     @audit_errors
     def get_tick(self, symbol: str) -> MarketTick | None:
         trading_symbol, token = self.session.get_instrument(symbol, self.exchange)
@@ -128,3 +123,4 @@ class AngelOneMarketDataProvider(MarketDataProvider):
         if value.tzinfo is None:
             return value.replace(tzinfo=self._timezone)
         return value.astimezone(self._timezone)
+

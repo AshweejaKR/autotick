@@ -66,13 +66,9 @@ class SessionPool:
                 if close is not None:
                     close()
 
-    def close_all(self) -> None:
-        """Logout and remove all broker sessions."""
-        for broker in list(self._sessions):
-            self.close(broker)
-
     @staticmethod
     def _key(broker: str) -> str:
         if not isinstance(broker, str) or not broker.strip():
             raise ValueError("broker must be a non-empty string")
         return broker.strip().lower()
+

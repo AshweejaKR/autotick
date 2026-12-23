@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from autotick.models.market import MarketBar, MarketTick
-from autotick.models.order import Order
+from autotick.models.market import MarketTick
 from autotick.models.signal import Signal, SignalType
 from autotick.strategy.context import StrategyContext
 
@@ -35,12 +34,6 @@ class Strategy:
         """Handle one normalized market tick."""
         return None
 
-    def on_bar(self, bar: MarketBar) -> Signal | None:
-        """Handle one normalized market bar."""
-        return None
-
-    def on_order_filled(self, order: Order) -> None:
-        """Handle a filled order."""
-
     def on_market_close(self) -> None:
         """Handle market-close lifecycle event."""
+

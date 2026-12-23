@@ -577,9 +577,6 @@ class TradeManager:
     def unrealized_pnl(self) -> float:
         return sum(position.unrealized_pnl for position in self._positions.values())
 
-    def total_exposure(self) -> float:
-        return sum(abs(position.quantity * position.average_price) for position in self._positions.values())
-
     def reconcile_startup(self, trading_date: date) -> ReconciliationResult:
         """Reconcile only known AutoTick records against provider truth."""
         provider_orders = {

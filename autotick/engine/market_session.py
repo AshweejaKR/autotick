@@ -177,10 +177,6 @@ class CalendarSessionManager:
             and current.time() >= self._square_off
         )
 
-    def detect_session_boundary(self, previous: datetime, current: datetime) -> bool:
-        """Return True when session state changes between two timestamps."""
-        return self.current_session(previous) != self.current_session(current)
-
     def _weekly_ranges(self) -> list[tuple[int, int]]:
         if self._week_start <= self._week_end:
             return [(self._week_start, self._week_end)]
@@ -199,3 +195,4 @@ class CalendarSessionManager:
     @staticmethod
     def _parse_time(value: str) -> time:
         return datetime.strptime(value, "%H:%M").time()
+
