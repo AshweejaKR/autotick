@@ -12,18 +12,15 @@ from uuid import uuid4
 
 from autotick.config.loader import load_config
 from autotick.engine import (
-    EventDispatcher,
     ReconnectManager,
     ReconnectStopped,
     RiskManager,
     SignalValidator,
     TradeManager,
-    TradingEngine,
 )
 from autotick.engine.expiry import ExpiryState, resolve_expiry_state
 from autotick.indicators import AverageTrueRange
 from autotick.models import (
-    EventType,
     Order,
     OrderIntent,
     OrderSide,
@@ -402,7 +399,6 @@ def _process_symbols(
     entered: set[str],
     position_type: PositionType,
     config: dict,
-    engine: TradingEngine | None = None,
     allow_entries: bool = True,
 ) -> None:
     mode = config["mode"]
@@ -680,10 +676,7 @@ def _process_symbols(
             logger.debug("_process_symbols symbol exit symbol=%s reason=no_entry_signal", symbol)
             continue
 
-        if engine is None:
-            SignalValidator.validate(signal)
-        else:
-            engine.emit(EventType.SIGNAL, signal)
+        SignalValidator.validate(signal)
         margin_aware = mode.lower() == "live" and bool(
             getattr(providers.execution, "uses_broker_margin", False)
         )
@@ -771,7 +764,6 @@ def _run_realtime(
     state_manager: RecoveryManager | None = None,
     reconnect: ReconnectManager | None = None,
     stop_event: Event | None = None,
-    engine: TradingEngine | None = None,
     swing_watchlist_ready: bool = True,
 ) -> date:
     strategies: dict[str, Strategy] | None = None
@@ -912,7 +904,6 @@ def _run_realtime(
                     entered,
                     position_type,
                     config,
-                    engine,
                     allow_entries and swing_watchlist_ready,
                 )
                 if swing_run and swing_watchlist_ready:
@@ -1001,7 +992,6 @@ def _run_historical(
     risk: RiskManager,
     position_type: PositionType,
     persistence: RecoveryManager | None = None,
-    engine: TradingEngine | None = None,
 ) -> date | None:
     logger.debug("_run_historical entry symbols=%s", symbols)
     timestamps = providers.market_data.timestamps()
@@ -1055,7 +1045,6 @@ def _run_historical(
             entered,
             position_type,
             config,
-            engine,
             allow_entries,
         )
     if trading_date is not None:
@@ -1086,14 +1075,6 @@ def _run_providers(
             exc,
         )
     logger.debug("_run_providers entry mode=%s symbols=%s", mode, symbols)
-    dispatcher = EventDispatcher()
-    dispatcher.register(EventType.SIGNAL, lambda event: SignalValidator.validate(event.data))
-    engine = TradingEngine(
-        providers,
-        dispatcher,
-        loop_sleep_s=float(config["engine"]["loop_sleep_s"]),
-        risk_manager=risk,
-    )
     state_manager = RecoveryManager(
         config,
         trades,
@@ -1218,7 +1199,6 @@ def _run_providers(
                 risk,
                 position_type,
                 persistence,
-                engine,
             )
         else:
             logger.debug("_run_providers entering realtime runner")
@@ -1234,7 +1214,6 @@ def _run_providers(
                 state_manager,
                 reconnect,
                 stop_event,
-                engine,
                 swing_watchlist_ready,
             )
     finally:

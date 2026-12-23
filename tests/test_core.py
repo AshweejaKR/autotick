@@ -7,12 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from autotick.engine.dispatcher import EventDispatcher
 from autotick.engine.market_session import CalendarSessionManager
 from autotick.engine.risk_manager import RiskManager
 from autotick.engine.signal_validator import SignalValidationError, SignalValidator
 from autotick.engine.trade_manager import TradeManager
-from autotick.engine.trading_engine import TradingEngine
 from autotick.config.loader import _resolve_file_paths
 from autotick.main import (
     _exit_status_last_logged,
@@ -23,7 +21,6 @@ from autotick.main import (
     _square_off_if_due,
     _startup_wait_seconds,
 )
-from autotick.models.event import EventType
 from autotick.models.market import MarketTick
 from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus
 from autotick.models.position import Position, PositionStatus, PositionType
@@ -140,22 +137,6 @@ def test_margin_aware_risk_honors_max_position_value(make_config) -> None:
     config["risk"]["risk_per_trade_pct"] = 10
     assert RiskManager(config).position_size(100, margin_aware=True) == 50
 
-
-def test_trading_engine_dispatches_signal() -> None:
-    session = SimulatedSession()
-    market = SimulatedMarketDataProvider(session)
-    account = SimulatedAccountProvider(session, 1_000)
-    execution = SimulatedExecutionProvider(session)
-    dispatcher = EventDispatcher()
-    received = []
-    dispatcher.register(EventType.SIGNAL, lambda event: received.append(event.data))
-    engine = TradingEngine(ProviderBundle(market, account, execution), dispatcher)
-    signal = Signal("INFY-EQ", "NSE", SignalType.BUY, price=100)
-
-    event = engine.emit(EventType.SIGNAL, signal)
-
-    assert event.data is signal
-    assert received == [signal]
 
 
 def test_invalid_tick_skips_strategy(make_config) -> None:
@@ -410,3 +391,4 @@ def test_closed_swing_symbol_is_unsubscribed_after_reconciliation(make_config) -
     assert symbols == []
     assert strategies == {}
     assert session.state.subscriptions == set()
+

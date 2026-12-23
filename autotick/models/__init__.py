@@ -1,5 +1,4 @@
 from autotick.models.account import Account
-from autotick.models.event import Event, EventType
 from autotick.models.market import ContractInfo, MarketBar, MarketTick
 from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType
 from autotick.models.position import Position, PositionStatus, PositionType
@@ -8,8 +7,6 @@ from autotick.models.trade import Trade
 
 __all__ = [
     "Account",
-    "Event",
-    "EventType",
     "ContractInfo",
     "MarketBar",
     "MarketTick",
@@ -25,3 +22,4 @@ __all__ = [
     "SignalType",
     "Trade",
 ]
+

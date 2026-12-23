@@ -9,7 +9,7 @@ core from AngelOne and simulated execution.
 | Module (under `autotick/`) | Responsibility |
 | --- | --- |
 | `main.py`, `config/` | Load/validate YAML; wire components; run trading loops. |
-| `engine/` | Market calendar, event dispatch, signal validation, risk, orders, exits and reconnect. |
+| `engine/` | Market calendar, signal validation, risk, orders, exits and reconnect. |
 | `strategy/`, `indicators/` | Swing CSV, GoldPetal ORB and simple strategies; ATR and moving averages. |
 | `interfaces/`, `models/` | Market data, account and execution contracts; shared signals, orders, positions and trades. |
 | `providers/` | ProviderFactory, shared broker sessions, AngelOne adapters, simulation and historical CSV data. |
@@ -24,7 +24,7 @@ core from AngelOne and simulated execution.
 4. `Strategy` generates a signal; `SignalValidator` and `RiskManager` check it and size the order.
 5. `TradeManager` submits via the execution provider, tracks fills and manages exits.
 6. Save state, record audit/reports and repeat until session close or shutdown.
-   `TradingEngine` dispatches signals; the historical runner advances the clocks directly.
+   Signals are validated directly; the historical runner advances the clocks directly.
 
 ## Provider selection
 
@@ -42,4 +42,5 @@ core from AngelOne and simulated execution.
 - Fills update positions; `TradeManager` monitors stop-loss, target/ATR trailing and applicable expiry/intraday exits. Swing removes a CSV row only for a fully filled Live BUY with an active managed position and durable saved state; positions continue to be monitored.
 - `RecoveryManager` restores orders, positions, trades and risk state from SQLite and reconciles with the execution provider. `ReconnectManager` recovers broker sessions; persistence failures or unresolved writes block new entries or stop the run.
 - `BrokerApiAudit` captures AngelOne calls. Production masks secrets and samples frequent successes; errors are unsampled. Local debug captures available raw HTTP details in separate private logs, and is not allowed in Live.
+
 
