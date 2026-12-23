@@ -207,22 +207,16 @@ def test_historical_csv_offsets_normalized_to_exchange(tmp_path):
     assert len(provider.get_bars("TEST-EQ", "1m", datetime(2026, 12, 18, 9, 30))) == 2
 
 
-@pytest.mark.parametrize("mode", ["production", "local_debug"])
-def test_acl_failure_diagnostics_do_not_leak_secrets(tmp_path, monkeypatch, caplog, mode):
+def test_acl_failure_diagnostics_do_not_leak_secrets(tmp_path, monkeypatch, caplog):
     from autotick.config.broker_api import BrokerApiSettings
     monkeypatch.setenv("AUTOTICK_ENV", "test")
     def fail(_path):
         raise OSError("SECRET_DO_NOT_LOG")
     monkeypatch.setattr(api_audit, "_restrict", fail)
-    settings = BrokerApiSettings(directory=tmp_path, mode=mode)
-    if mode == "local_debug":
-        with pytest.raises(RuntimeError, match="OSError") as exc:
-            api_audit.BrokerApiAudit(settings, trading_mode="paper")
-        assert "SECRET_DO_NOT_LOG" not in str(exc.value)
-    else:
-        audit = api_audit.BrokerApiAudit(settings, trading_mode="paper")
-        assert audit.handler is None
-        assert "OSError" in caplog.text
+    settings = BrokerApiSettings(directory=tmp_path)
+    audit = api_audit.BrokerApiAudit(settings, trading_mode="paper")
+    assert audit.handler is None
+    assert "OSError" in caplog.text
     assert "SECRET_DO_NOT_LOG" not in caplog.text
 
 
@@ -241,3 +235,4 @@ def test_mixed_intervals_do_not_use_future_close(tmp_path):
     provider.update_time(datetime(2026, 12, 18, 15, 30))
     assert provider.get_tick("TEST-EQ").ltp == 125
     assert [bar.close for bar in provider.get_bars("TEST-EQ", "1d")] == [95, 125]
+

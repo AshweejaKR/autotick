@@ -1,7 +1,4 @@
-# Production defaults below. Local debug: set mode: paper, change the
-# marked paths/settings, and set AUTOTICK_ENV=local before running.
-# See QUICK_START.md. Never commit local-debug configuration changes.
-mode: live  # Local debug: paper
+mode: live
 broker: angelone
 strategy: swing
 
@@ -63,20 +60,20 @@ broker_config:
 
 persistence:
   enabled: true
-  state_path: "state/swing_default.db"  # Local debug: "state/swing_debug.db"
+  state_path: "state/swing_default.db"
 
 reports:
   enabled: true
   user_id: ""
-  output_dir: "reports"  # Local debug: "reports/debug"
+  output_dir: "reports"
 
 logging:
   enabled: true
-  level: INFO  # Local debug: DEBUG (optional, for application logs)
-  log_file: "logs/autotick.log"  # Local debug: "logs/autotick_debug.log"
+  level: INFO
+  log_file: "logs/autotick.log"
   timestamp: true
   broker_api:
-    mode: production  # Local debug: local_debug (Paper + AUTOTICK_ENV=local only)
+    mode: production
     enabled: true
     ltp_every: 50
     default_interval_s: 300
@@ -88,5 +85,4 @@ logging:
       getProfile: 900
     max_bytes: 20971520
     backup_count: 5
-    debug_retention_days: 3
-    debug_max_body_bytes: 0
+

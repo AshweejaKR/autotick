@@ -27,9 +27,6 @@ ALWAYS = AUTH - {"getProfile"} | {
     "position", "holding", "allholding", "rmsLimit", "getMarginApi", "estimateCharges",
     "instrumentMaster",
 }
-_WRITE = {"placeOrder", "placeOrderFullResponse", "modifyOrder", "cancelOrder",
-          "convertPosition", "gttCreateRule", "gttModifyRule", "gttCancelRule"}
-_DEBUG_FILE = re.compile(r"broker_api_debug_\d{8}_\d{6}_\d+_[a-f0-9]{8}\.log(?:\.\d+)?\Z")
 
 
 def _restrict_windows(path: Path) -> None:
@@ -71,17 +68,6 @@ class _PrivateHandler(RotatingFileHandler):
         logger.error("Broker API log write failed; record not written")
 
 
-def _prune_debug(directory: Path, days: int) -> None:
-    cutoff = time.time() - days * 86400
-    for path in directory.iterdir():
-        if _DEBUG_FILE.fullmatch(path.name) and not path.is_symlink() and path.is_file():
-            try:
-                if path.stat().st_mtime < cutoff:
-                    path.unlink()
-            except OSError:
-                logger.warning("Could not remove an expired local debug log")
-
-
 def _error_reason(operation: str, value) -> str | None:
     if value is None:
         return "missing_response"
@@ -107,7 +93,6 @@ def _error_reason(operation: str, value) -> str | None:
 
 class BrokerApiAudit:
     def __init__(self, settings: BrokerApiSettings, *, trading_mode: str = "readonly"):
-        settings.validate_environment(trading_mode)
         self.settings = settings
         self.counts: dict[str, int] = defaultdict(int)
         self.last_logged: dict[str, float] = {}
@@ -118,23 +103,14 @@ class BrokerApiAudit:
             return
         try:
             settings.directory.mkdir(parents=True, exist_ok=True)
-            if settings.debug:
-                _prune_debug(settings.directory, settings.debug_retention_days)
-            prefix = "broker_api_debug" if settings.debug else "broker_api"
             stamp = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%Y%m%d_%H%M%S")
-            self.path = settings.directory / f"{prefix}_{stamp}_{os.getpid()}_{uuid.uuid4().hex[:8]}.log"
+            self.path = settings.directory / f"broker_api_{stamp}_{os.getpid()}_{uuid.uuid4().hex[:8]}.log"
             self.handler = _PrivateHandler(self.path, maxBytes=settings.max_bytes,
                                            backupCount=settings.backup_count, encoding="utf-8")
             http_capture.install_requests_capture()
-            if settings.debug:
-                logger.warning("LOCAL DEBUG: broker API log contains actual credentials; keep private")
         except Exception as exc:
             self.close()
             # Do not emit raw exception text or subprocess output.
-            if settings.debug:
-                raise RuntimeError(
-                    f"Cannot initialize private local debug API logging ({type(exc).__name__})"
-                ) from None
             logger.error("Could not initialize production broker API logging (%s)", type(exc).__name__)
 
     def close(self) -> None:
@@ -144,7 +120,7 @@ class BrokerApiAudit:
         self._latest.set(None)
 
     def _selected(self, operation: str, count: int, now: float) -> bool:
-        if self.settings.debug or operation in ALWAYS:
+        if operation in ALWAYS:
             return True
         if operation == "ltpData":
             return count % self.settings.ltp_every == 0
@@ -153,8 +129,6 @@ class BrokerApiAudit:
 
     def invoke(self, func, *args, attempt: int = 1, operation: str | None = None, **kwargs):
         name = operation or getattr(func, "__name__", "unknown")
-        if self.settings.debug and name in _WRITE:
-            raise RuntimeError("Local debug cannot invoke a real broker write")
         if self.handler is None:
             return func(*args, **kwargs)
         self.counts[name] += 1
@@ -193,7 +167,6 @@ class BrokerApiAudit:
                     else:
                         exchanges.append({
                             "http_status": getattr(response, "status_code", None),
-                            "response_headers": dict(getattr(response, "headers", {}) or {}),
                             "response_body": getattr(response, "content", None),
                         })
                 diagnostic = value if isinstance(value, dict) else {}
@@ -229,33 +202,25 @@ class BrokerApiAudit:
     def _write(self, event: dict) -> None:
         if self.handler is None:
             return
-        debug = self.settings.debug
         name = event["operation"]
         failure = event["classification"] != "success"
         output = dict(event)
         output["http"] = [
-            http_capture.format_exchange(item, debug=debug, limit=self.settings.debug_max_body_bytes,
-                                         summary=name == "instrumentMaster" and not debug)
+            http_capture.format_exchange(item, summary=name == "instrumentMaster")
             for item in event["http"]
         ]
-        if not debug:
-            if name in AUTH:
-                # Authentication/profile positional arguments and all identity payloads are sensitive.
-                output["request"] = {"arguments": MASK}
-                response = event["response"]
-                output["response"] = {k: response.get(k) for k in ("status", "errorcode", "message")} if isinstance(response, dict) else None
-                for exchange in output["http"]:
-                    for key in ("request_body", "response_body"):
-                        body = exchange.get(key)
-                        exchange[key] = ({k: body.get(k) for k in ("status", "errorcode", "message")} if isinstance(body, dict) else None)
-            if name == "instrumentMaster" and isinstance(event["response"], list):
-                output["response"] = {"rows": len(event["response"])}
-            output = sanitize(output)
+        if name in AUTH:
+            # Authentication/profile positional arguments and all identity payloads are sensitive.
+            output["request"] = {"arguments": MASK}
+            response = event["response"]
+            output["response"] = {k: response.get(k) for k in ("status", "errorcode", "message")} if isinstance(response, dict) else None
+            for exchange in output["http"]:
+                for key in ("request_body", "response_body"):
+                    body = exchange.get(key)
+                    exchange[key] = ({k: body.get(k) for k in ("status", "errorcode", "message")} if isinstance(body, dict) else None)
         if name == "instrumentMaster" and isinstance(event["response"], list):
-            # Raw HTTP body already contains the complete download in local_debug.
-            # Do not serialize a duplicate multi-megabyte list.
-            if not debug or event["http"]:
-                output["response"] = {"rows": len(event["response"])}
+            output["response"] = {"rows": len(event["response"])}
+        output = sanitize(output)
         output["response_available"] = output["response"] is not None or any(
             item.get("response_body") is not None for item in output["http"])
         line = json.dumps(output, ensure_ascii=True, default=lambda v: {"unavailable_type": type(v).__name__})
@@ -293,3 +258,4 @@ def audit_errors(func):
             audit.adapter_error(before, exc)
             raise
     return wrapped
+

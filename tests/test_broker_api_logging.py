@@ -43,8 +43,6 @@ def audit_factory(tmp_path, monkeypatch):
     audits = []
 
     def make(mode="production", **overrides):
-        if mode == "local_debug":
-            monkeypatch.setenv("AUTOTICK_ENV", "test")
         settings = replace(BrokerApiSettings(directory=tmp_path, mode=mode), **overrides)
         audit = BrokerApiAudit(settings, trading_mode="paper")
         audits.append(audit)
@@ -188,11 +186,10 @@ def _fake_http(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("mode", ["production", "local_debug"])
-def test_real_sdk_transport_profiles(mode, audit_factory, monkeypatch, tmp_path):
+def test_real_sdk_transport_profiles(audit_factory, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     calls = _fake_http(monkeypatch)
-    audit = audit_factory(mode, ltp_every=2)
+    audit = audit_factory(ltp_every=2)
     client = AngelOneSession._create_client(KEY)
     session = session_with(audit, client)
     session._connected = False
@@ -208,21 +205,15 @@ def test_real_sdk_transport_profiles(mode, audit_factory, monkeypatch, tmp_path)
     rows = records(audit)
     content = audit.path.read_text()
     assert len(calls) == 7  # login also calls getProfile internally
-    assert all(r["mode"] == mode for r in rows)
+    assert all(r["mode"] == "production" for r in rows)
     assert rows[0]["operation"] == "generateSession"
     assert len(rows[0]["http"]) == 2
     assert all(h["http_status"] == 200 for h in rows[0]["http"])
-    assert not list(tmp_path.glob("broker_api_debug*.log" if mode == "production" else "broker_api_20*.log"))
+    assert not list(tmp_path.glob("broker_api_debug*.log"))
     secret_values = (KEY, JWT, REFRESH, PASSWORD, CLIENT, "test_secret_cookie", "fake_feed_secret")
-    if mode == "production":
-        assert all(secret not in content for secret in secret_values)
-        assert '"request_headers"' not in content and '"response_headers"' not in content
-        assert [r["call_count"] for r in rows if r["operation"] == "ltpData"] == [2]
-    else:
-        assert all(secret in content for secret in secret_values)
-        assert rows[0]["http"][0]["request_headers"]["X-PrivateKey"] == KEY
-        assert rows[0]["http"][1]["request_headers"]["Authorization"] == "Bearer " + JWT
-        assert [r["call_count"] for r in rows if r["operation"] == "ltpData"] == [1, 2]
+    assert all(secret not in content for secret in secret_values)
+    assert '"request_headers"' not in content and '"response_headers"' not in content
+    assert [r["call_count"] for r in rows if r["operation"] == "ltpData"] == [2]
     assert "1234.50" in content
     # SmartAPI's own files must not contain any credentials, in either mode.
     for path in (tmp_path / "logs").rglob("*.log"):
@@ -258,22 +249,16 @@ def test_debug_guard_and_settings_validation(audit_factory, monkeypatch):
         BrokerApiSettings.from_config({"broker_api": {"ltp_every": 0}}, "paper")
     with pytest.raises(ValueError):
         BrokerApiSettings.from_config({"broker_api": {"intervals_s": {"orderBook": -1}}}, "paper")
-    audit = audit_factory("local_debug")
-    session = session_with(audit)
-    with pytest.raises(ValueError, match="prohibits"):
-        session.call_once(lambda: pytest.fail("No real writes in local_debug"))
-    assert records(audit) == []
 
 
-def test_debug_retention_rotation_permissions(audit_factory, tmp_path):
-    stale = tmp_path / "broker_api_debug_20260101_000000_123_abcdef12.log.1"
+def test_production_rotation_permissions(audit_factory, tmp_path):
     preserve = tmp_path / "broker_api_20260101_000000_123_abcdef12.log"
     app = tmp_path / "autotick.log"
-    for path in (stale, preserve, app):
+    for path in (preserve, app):
         path.write_text("test")
         os.utime(path, (1, 1))
-    audit = audit_factory("local_debug", max_bytes=300, backup_count=2)
-    assert not stale.exists() and preserve.exists() and app.exists()
+    audit = audit_factory(max_bytes=300, backup_count=2, ltp_every=1)
+    assert preserve.exists() and app.exists()
     for i in range(6):
         audit.invoke(named("ltpData", ok({"ltp": i + 1})))
     assert len(list(tmp_path.glob(audit.path.name + "*"))) == 3
@@ -281,16 +266,16 @@ def test_debug_retention_rotation_permissions(audit_factory, tmp_path):
         assert all(p.stat().st_mode & 0o777 == 0o600 for p in tmp_path.glob(audit.path.name + "*"))
 
 
-def test_normal_log_masks_secrets_even_in_debug(audit_factory):
+def test_normal_and_audit_logs_mask_secrets(audit_factory):
     import logging
-    audit = audit_factory("local_debug")
+    audit = audit_factory()
     audit.invoke(named("generateSession", ok({"jwtToken": JWT, "refreshToken": REFRESH})),
                  CLIENT, PASSWORD, "123456")
     record = logging.LogRecord("autotick", logging.ERROR, "", 0,
                                "SDK Authorization: Bearer %s; password=%s", (JWT, PASSWORD), None)
     message = SafeFormatter().format(record)
     assert JWT not in message and PASSWORD not in message
-    assert JWT in audit.path.read_text()
+    assert JWT not in audit.path.read_text()
 
 
 def test_audit_write_failure_does_not_change_broker_outcome(audit_factory, monkeypatch):
@@ -310,11 +295,10 @@ def test_audit_write_failure_does_not_change_broker_outcome(audit_factory, monke
     assert calls == [1]
 
 
-@pytest.mark.parametrize("mode", ["production", "local_debug"])
-def test_transport_non_json_error_body(mode, audit_factory, monkeypatch, tmp_path):
+def test_transport_non_json_error_body(audit_factory, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     _fake_http(monkeypatch)
-    audit = audit_factory(mode)
+    audit = audit_factory()
     client = AngelOneSession._create_client(KEY)
     original = b"<html>temporary unavailable</html>"
 
@@ -334,10 +318,7 @@ def test_transport_non_json_error_body(mode, audit_factory, monkeypatch, tmp_pat
     event, = records(audit)
     assert event["classification"] == "exception"
     assert event["http"][0]["http_status"] == 503
-    if mode == "local_debug":
-        assert event["http"][0]["response_body"]["body"] == original.decode()
-    else:
-        assert event["http"][0]["response_body"]["unstructured_body_omitted"] is True
+    assert event["http"][0]["response_body"]["unstructured_body_omitted"] is True
 
 
 def test_exception_response_object_is_captured_without_http_hook(audit_factory):
@@ -350,13 +331,7 @@ def test_exception_response_object_is_captured_without_http_hook(audit_factory):
     assert row["response_available"] and row["broker_error_code"] == "AB4036"
 
 
-def test_raw_body_limit_and_binary_capture():
-    from autotick.providers.brokers.angelone.http_capture import raw_body
-    assert raw_body(b"abcdefgh", 3) == {"body": "abc", "encoding": "utf-8", "size_bytes": 8, "truncated": True}
-    assert raw_body(b"\xff\x00", 0)["encoding"] == "base64"
-
-
-def test_instrument_master_metadata_vs_raw(audit_factory, monkeypatch):
+def test_instrument_master_metadata(audit_factory, monkeypatch):
     import io
     body = b'[{"instrumenttype":"FUTCOM","symbol":"GOLD","exch_seg":"MCX","expiry":"19DEC2026"}]'
     class Response(io.BytesIO):
@@ -364,14 +339,10 @@ def test_instrument_master_metadata_vs_raw(audit_factory, monkeypatch):
         headers = {"Content-Type": "application/json"}
     monkeypatch.setattr("autotick.providers.brokers.angelone.session.urlopen",
                         lambda *_a, **_kw: Response(body))
-    for mode in ("production", "local_debug"):
-        audit = audit_factory(mode)
-        session = session_with(audit)
-        contracts = session._load_contracts()
-        assert ("GOLD", "MCX") in contracts
-        event, = records(audit)
-        assert event["response"] == {"rows": 1}
-        if mode == "production":
-            assert event["http"][0]["response_body"] == {"size_bytes": len(body)}
-        else:
-            assert event["http"][0]["response_body"]["body"] == body.decode()
+    audit = audit_factory()
+    session = session_with(audit)
+    contracts = session._load_contracts()
+    assert ("GOLD", "MCX") in contracts
+    event, = records(audit)
+    assert event["response"] == {"rows": 1}
+    assert event["http"][0]["response_body"] == {"size_bytes": len(body)}

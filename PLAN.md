@@ -2,7 +2,7 @@
 
 Implemented: Live/Paper/Backtest/Replay, Swing CSV consumption after confirmed
 durable BUY fills, order rejection handling, session-level duplicate prevention,
-margin/risk sizing checks, and separate production/local-debug API logging.
+margin/risk sizing checks, and sanitized production API logging.
 Offline regression tests cover these paths; real-account behavior is unverified.
 
 ## Before Live deployment
@@ -23,3 +23,4 @@ Offline regression tests cover these paths; real-account behavior is unverified.
   confirm daily Swing shutdown. Keep evidence; resolve failures before approval.
 
 No Live approval, merge, or deployment is implied. See [QUICK_START.md](QUICK_START.md).
+

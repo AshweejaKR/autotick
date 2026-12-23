@@ -19,12 +19,9 @@ class BrokerApiSettings:
     intervals_s: dict[str, int] = field(default_factory=lambda: dict(INTERVALS))
     max_bytes: int = 20 * 1024 * 1024
     backup_count: int = 5
-    debug_retention_days: int = 3
-    debug_max_body_bytes: int = 0  # zero = complete body
-
-    @property
-    def debug(self) -> bool:
-        return self.mode == "local_debug"
+    def __post_init__(self) -> None:
+        if self.mode != "production":
+            raise ValueError("local_debug removed; logging.broker_api.mode must be production")
 
     @classmethod
     def from_config(cls, logging_config: dict, trading_mode: str) -> BrokerApiSettings:
@@ -32,13 +29,10 @@ class BrokerApiSettings:
         if not isinstance(options, dict):
             raise ValueError("logging.broker_api must be a mapping")
         known = {"mode", "enabled", "ltp_every", "default_interval_s", "intervals_s",
-                 "max_bytes", "backup_count", "debug_retention_days", "debug_max_body_bytes"}
+                 "max_bytes", "backup_count"}
         if set(options) - known:
             raise ValueError("Unknown logging.broker_api setting")
         mode = options.get("mode", "production")
-        if mode not in ("production", "local_debug"):
-            raise ValueError("logging.broker_api.mode must be production or local_debug")
-        cls._validate_environment(mode, trading_mode)
         enabled = options.get("enabled", True)
         if not isinstance(enabled, bool):
             raise ValueError("logging.broker_api.enabled must be boolean")
@@ -60,9 +54,7 @@ class BrokerApiSettings:
                    default_interval_s=integer("default_interval_s", 300),
                    intervals_s={**INTERVALS, **custom},
                    max_bytes=integer("max_bytes", 20 * 1024 * 1024),
-                   backup_count=integer("backup_count", 5),
-                   debug_retention_days=integer("debug_retention_days", 3),
-                   debug_max_body_bytes=integer("debug_max_body_bytes", 0, 0))
+                   backup_count=integer("backup_count", 5))
 
     @classmethod
     def standalone(cls, *, readonly: bool = True) -> BrokerApiSettings:
@@ -70,14 +62,3 @@ class BrokerApiSettings:
             {"broker_api": {"mode": os.environ.get("AUTOTICK_BROKER_API_MODE", "production")}},
             "readonly" if readonly else "live",
         )
-
-    def validate_environment(self, trading_mode: str) -> None:
-        self._validate_environment(self.mode, trading_mode)
-
-    @staticmethod
-    def _validate_environment(mode: str, trading_mode: str) -> None:
-        if mode == "local_debug" and (
-            os.environ.get("AUTOTICK_ENV", "production").lower() not in {"local", "test"}
-            or trading_mode.lower() not in {"paper", "readonly", "backtest", "replay"}
-        ):
-            raise ValueError("local_debug requires AUTOTICK_ENV=local/test and a non-Live mode")

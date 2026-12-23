@@ -105,9 +105,6 @@ class AngelOneSession(BrokerSession):
 
     def call_once(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Call a broker write once with throttling and no automatic retry."""
-        audit = getattr(self, "api_audit", None)
-        if audit is not None and audit.settings.debug:
-            raise ValueError("Local debug prohibits real broker writes")
         self._throttle()
         try:
             response = self._invoke(func, *args, **kwargs)
@@ -345,3 +342,4 @@ class AngelOneSession(BrokerSession):
         finally:
             logzero.logger.disabled = True
             logzero.logfile(None)
+

@@ -164,22 +164,6 @@ in Paper. Do not force-reset a dirty checkout. Avoid duplicate runners.
 
 ## 6. Broker API logs (same default.yaml)
 
-| Setting | Production (default; EC2) | Local Debug (private PC) |
-| --- | --- | --- |
-| `mode` (trading) | live or paper | paper |
-| `logging.broker_api.mode` | production | local_debug |
-| `persistence.state_path` | state/swing_default.db | state/swing_debug.db |
-| `reports.output_dir` | reports | reports/debug |
-| `logging.log_file` | logs/autotick.log | logs/autotick_debug.log |
-| `logging.level` | INFO | DEBUG optional |
-
-Local Debug also requires `$env:AUTOTICK_ENV = "local"` in PowerShell before
-running; a normal DEBUG log level alone is not enough. After stopping, restore
-production values and `Remove-Item Env:AUTOTICK_ENV`. Standalone tools require
-`$env:AUTOTICK_BROKER_API_MODE = "local_debug"` as well; remove both variables
-after use. Never enable raw debug on EC2 or in Live; real writes are blocked.
-Do not commit local-only config changes.
-
 - **Every error/exception/rejection logs every attempt, without count/time sampling.**
   Logs include input, available broker response, code, HTTP status, latency and
   exception. When no response arrives it is marked unavailable; unsafe unstructured bodies
@@ -189,14 +173,9 @@ Do not commit local-only config changes.
   attempts; orderBook/tradeBook every 60s, candles/search every 300s, profile every
   900s, other endpoints every 300s (first eligible success then interval).
   Auth/master output is summarized. Tune with `logging.broker_api` settings.
-- Local Debug: all permitted calls and available HTTP headers/bodies, **including
-  actual keys, tokens, passwords and OTPs**. Never upload/share these logs.
-- One profile only, restart to change. Separate `broker_api_*.log` or
-  `broker_api_debug_*.log` beside the configured app log; default 20 MiB rotation,
-  5 backups/run, debug files older than 3 days pruned on debug startup.
-  Debug body limit 0 = unlimited. Normal app logs remain sanitized. Debug records
-  require private file permissions; verify Windows ACL before using real credentials.
+- Logs rotate at 20 MiB with five backups by default. Only sanitized production logging is supported. Remove legacy debug settings and use `mode: production` under `logging.broker_api`. Secure or remove old private raw logs separately; the application no longer creates them.
 
 Before Live approval, complete [PLAN.md](PLAN.md)'s five-day Paper soak and
 remaining safety checks. No automatic order-write retry; investigate uncertain
 broker outcomes before restart. Do not deploy the feature branch directly to Live.
+
