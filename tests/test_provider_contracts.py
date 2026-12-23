@@ -7,7 +7,7 @@ import pytest
 
 from autotick.models.account import Account
 from autotick.models.market import MarketBar, MarketTick
-from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType
+from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType, exit_order
 from autotick.models.position import Position, PositionType
 from autotick.models.trade import Trade
 from autotick.providers.brokers.angelone import (
@@ -78,11 +78,11 @@ def test_simulated_provider_contracts() -> None:
     )
     assert execution.modify_order(replace(pending, price=91)).price == 91
     assert execution.cancel_order("LIMIT-1") is True
-    assert execution.get_order_status("LIMIT-1") == OrderStatus.CANCELLED
+    assert execution.get_order("LIMIT-1").status == OrderStatus.CANCELLED
 
     market.set_tick(MarketTick("INFY-EQ", "NSE", 110, 20, now))
-    execution.square_off()
-    assert execution.get_pnl() == 20
+    assert execution.place_order(exit_order(execution.get_positions()[0], "EXIT-LONG")).status == OrderStatus.FILLED
+    assert execution.export_state()["pnl"] == 20
     assert account.get_balance() == 1_020
 
     market.set_tick(MarketTick("INFY-EQ", "NSE", 100, 20, now))
@@ -92,13 +92,13 @@ def test_simulated_provider_contracts() -> None:
     assert account.get_balance() == 920
 
     market.set_tick(MarketTick("INFY-EQ", "NSE", 90, 20, now))
-    execution.square_off()
+    assert execution.place_order(exit_order(execution.get_positions()[0], "EXIT-SHORT")).status == OrderStatus.FILLED
     assert execution.get_positions()[0].quantity == 0
-    assert execution.get_pnl() == 30
+    assert execution.export_state()["pnl"] == 30
     assert account.get_balance() == 1_030
     assert execution.get_holdings() == []
 
-    execution.cancel_all()
+    assert execution.cancel_order("LIMIT-1") is True
     market.unsubscribe(["INFY-EQ"])
     market.disconnect()
     account.disconnect()
@@ -206,15 +206,15 @@ def test_angelone_provider_contracts_offline() -> None:
 
     assert isinstance(account.get_profile(), Account)
     assert account.get_balance() == 5_000
-    assert account.get_margin() == 0
-    assert account.get_buying_power() == 5_000
+    assert account.get_profile().available_margin == 0
+    assert account.get_profile().buying_power == 5_000
     assert isinstance(market.get_tick("INFY-EQ"), MarketTick)
     assert isinstance(market.get_bars("INFY-EQ", "1m")[0], MarketBar)
     assert isinstance(execution.get_orders()[0], Order)
     assert isinstance(execution.get_positions()[0], Position)
     assert isinstance(execution.get_holdings()[0], Position)
     assert isinstance(execution.get_trades()[0], Trade)
-    assert execution.get_pnl() == 7
+    assert sum(p.realized_pnl + p.unrealized_pnl for p in execution.get_positions()) == 7
 
     order = Order("", "INFY-EQ", "NSE", OrderSide.BUY, 1)
     assert execution.place_order(order).status == OrderStatus.SUBMITTED
@@ -390,7 +390,7 @@ def test_simulated_margin_allows_goldpetal_paper_entry() -> None:
     assert entry.status == OrderStatus.FILLED
     assert account.get_balance() == 3_500
 
-    execution.square_off()
+    assert execution.place_order(exit_order(execution.get_positions()[0], "EXIT-MCX")).status == OrderStatus.FILLED
     assert account.get_balance() == 5_000
 
 

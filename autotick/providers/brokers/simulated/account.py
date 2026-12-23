@@ -34,12 +34,6 @@ class SimulatedAccountProvider(AccountProvider):
     def get_balance(self) -> float:
         return float(self._account.balance or 0.0)
 
-    def get_margin(self) -> float:
-        return float(self._account.available_margin or 0.0)
-
-    def get_buying_power(self) -> float:
-        return float(self._account.buying_power or 0.0)
-
     def get_profile(self) -> Account:
         return self._account
 

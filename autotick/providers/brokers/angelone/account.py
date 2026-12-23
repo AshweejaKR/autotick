@@ -26,12 +26,6 @@ class AngelOneAccountProvider(AccountProvider):
     def get_balance(self) -> float:
         return self._rms_value("availablecash")
 
-    def get_margin(self) -> float:
-        return self._rms_value("availablelimitmargin")
-
-    def get_buying_power(self) -> float:
-        return self._rms_value("availablecash")
-
     @audit_errors
     def get_profile(self) -> Account:
         if not self.session.refresh_token:

@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from autotick.interfaces.execution import ExecutionProvider
-from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType, exit_order
+from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType
 from autotick.models.position import Position, PositionStatus
 from autotick.models.trade import Trade
 from autotick.providers.brokers.simulated.session import SimulatedSession
@@ -55,16 +55,8 @@ class SimulatedExecutionProvider(ExecutionProvider):
         self._orders[order_id] = replace(order, status=OrderStatus.CANCELLED)
         return True
 
-    def cancel_all(self) -> None:
-        for order_id in list(self._orders):
-            self.cancel_order(order_id)
-
     def get_order(self, order_id: str) -> Order | None:
         return self._orders.get(order_id)
-
-    def get_order_status(self, order_id: str) -> OrderStatus | None:
-        order = self.get_order(order_id)
-        return order.status if order else None
 
     def get_orders(self) -> list[Order]:
         return list(self._orders.values())
@@ -77,9 +69,6 @@ class SimulatedExecutionProvider(ExecutionProvider):
 
     def get_trades(self) -> list[Trade]:
         return list(self._trades)
-
-    def get_pnl(self) -> float:
-        return self._pnl
 
     def export_state(self) -> dict:
         """Return simulated execution state for persistence."""
@@ -105,12 +94,6 @@ class SimulatedExecutionProvider(ExecutionProvider):
         }
         self._trades = list(trades)
         self._pnl = float(pnl)
-
-    def square_off(self) -> None:
-        for position in list(self._positions.values()):
-            if position.quantity == 0:
-                continue
-            self.place_order(exit_order(position, str(uuid4())))
 
     def _fill(self, order: Order, timestamp: datetime | None) -> bool:
         """Update simulated cash, position, trade, and realized P&L."""

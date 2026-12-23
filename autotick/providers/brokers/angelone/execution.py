@@ -6,7 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from autotick.interfaces.execution import ExecutionProvider
-from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType, exit_order
+from autotick.models.order import Order, OrderIntent, OrderSide, OrderStatus, OrderType
 from autotick.models.position import Position, PositionType
 from autotick.models.trade import Trade
 from autotick.providers.brokers.angelone.session import AngelOneSession
@@ -97,19 +97,10 @@ class AngelOneExecutionProvider(ExecutionProvider):
         )
         return bool(response and response.get("status"))
 
-    def cancel_all(self) -> None:
-        for order in self.get_orders():
-            if order.status in {OrderStatus.SUBMITTED, OrderStatus.OPEN, OrderStatus.PARTIAL}:
-                self.cancel_order(order.order_id)
-
     def get_order(self, order_id: str) -> Order | None:
         if not order_id:
             return None
         return next((order for order in self.get_orders() if order.order_id == order_id), None)
-
-    def get_order_status(self, order_id: str) -> OrderStatus | None:
-        order = self.get_order(order_id)
-        return order.status if order else None
 
     @audit_errors
     def get_orders(self) -> list[Order]:
@@ -138,15 +129,6 @@ class AngelOneExecutionProvider(ExecutionProvider):
             self._to_trade(item)
             for item in self._read_data(self.session.client.tradeBook, "trade book")
         ]
-
-    def get_pnl(self) -> float:
-        return sum(position.realized_pnl + position.unrealized_pnl for position in self.get_positions())
-
-    def square_off(self) -> None:
-        for position in self.get_positions():
-            if position.quantity == 0:
-                continue
-            self.place_order(exit_order(position, ""))
 
     def _order_params(self, order: Order) -> dict[str, object]:
         trading_symbol, token = self.session.get_instrument(order.symbol, order.exchange)

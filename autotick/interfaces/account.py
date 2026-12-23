@@ -21,13 +21,5 @@ class AccountProvider(ABC):
         """Return account balance."""
 
     @abstractmethod
-    def get_margin(self) -> float:
-        """Return available margin."""
-
-    @abstractmethod
-    def get_buying_power(self) -> float:
-        """Return current buying power."""
-
-    @abstractmethod
     def get_profile(self) -> Account:
         """Return normalized account profile information."""

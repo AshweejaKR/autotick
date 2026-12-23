@@ -44,5 +44,6 @@ def test_simulated_short_entry_and_cover(cover, expected_pnl, expected_balance) 
     )
     assert exit_order.status == OrderStatus.FILLED
     assert execution.get_positions()[0].quantity == 0
-    assert execution.get_pnl() == expected_pnl
+    assert execution.export_state()["pnl"] == expected_pnl
     assert account.get_balance() == expected_balance
+
