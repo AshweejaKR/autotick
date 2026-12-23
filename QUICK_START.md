@@ -104,9 +104,7 @@ close (default 15:30 IST), keeps positional holdings open and saves state.
 Start next market day within the configured pre-open window (default 30 minutes)
 or during market hours. Closing the app does not close broker positions.
 
-Optional provider check: `python provider_test.py` with venv active and
-`PLACE_LIVE_ORDERS = False`. This still logs into the broker and reads private
-account/order data; never run it in offline CI. The separate `python -m autotick.swing_verification_main`
+The separate `python -m autotick.swing_verification_main`
 entry point uses `swing_verification.yaml` (shipped Live; review before use).
 
 ## 5. AWS EC2 (Amazon Linux)
