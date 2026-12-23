@@ -10,7 +10,7 @@ core from AngelOne and simulated execution.
 | --- | --- |
 | `main.py`, `config/` | Load/validate YAML; wire components; run trading loops. |
 | `engine/` | Market calendar, signal validation, risk, orders, exits and reconnect. |
-| `strategy/`, `indicators/` | Swing CSV, GoldPetal ORB and simple strategies; ATR and moving averages. |
+| `strategy/`, `indicators/` | Swing CSV, GoldPetal ORB and simple strategies; ATR. |
 | `interfaces/`, `models/` | Market data, account and execution contracts; shared signals, orders, positions and trades. |
 | `providers/` | ProviderFactory, shared broker sessions, AngelOne adapters, simulation and historical CSV data. |
 | `persistence/` | SQLite snapshots, profile-based recovery and order reconciliation. |
