@@ -379,6 +379,105 @@ def _reload_swing_symbols(
     )
 
 
+def _log_order(mode, reason, order, symbol, details, *args):
+    filled = order.status == OrderStatus.FILLED
+    label = f"{mode.upper()} {reason}" if reason else mode.upper()
+    log = logger.done if filled else _order_logger(order)
+    log("%s %s %s %s: %s qty=%s " + details,
+        label, order.side.value, "filled" if filled else "order",
+        order.order_id, symbol, order.quantity, *args)
+
+
+def _process_entry(providers, tick, strategies, trades, risk, entered,
+                   position_type, config, expiry_state, allow_entries):
+    symbol, mode = tick.symbol, config["mode"]
+    if not allow_entries:
+        return
+
+    if expiry_state.block_entry:
+        warning_key = (
+            symbol,
+            tick.exchange,
+            expiry_state.reason or "expiry entry block",
+        )
+        if warning_key not in _expiry_warnings_logged:
+            logger.warning(
+                "Derivative entry blocked for %s: %s expiry=%s cutoff=%s",
+                symbol,
+                expiry_state.reason,
+                expiry_state.expiry,
+                expiry_state.cutoff,
+            )
+            _expiry_warnings_logged.add(warning_key)
+        return
+
+    active_trade = trades.has_active_trade(symbol, tick.exchange)
+    already_entered = symbol in entered
+    if active_trade or already_entered:
+        return
+
+    strategy = strategies.get(symbol)
+    if strategy is None:
+        strategy = _setup_strategy(providers, symbol, config)
+        if strategy is None:
+            return
+        strategies[symbol] = strategy
+
+    strategy.context.tick = tick
+    signal = strategy.on_tick(tick)
+    if signal is None or signal.signal_type not in {
+        SignalType.BUY,
+        SignalType.SELL,
+    }:
+        return
+
+    SignalValidator.validate(signal)
+    margin_aware = mode.lower() == "live" and bool(
+        getattr(providers.execution, "uses_broker_margin", False)
+    )
+    if signal.price is None or not risk.can_trade(signal.price, margin_aware):
+        logger.debug(
+            "Order blocked by risk limits: %s price=%s capital=%s kill_switch=%s trade_count=%s",
+            symbol, signal.price, risk.capital, risk.kill_switch, risk.trade_count,
+        )
+        return
+
+    order = _place_order(
+        trades,
+        risk,
+        signal,
+        position_type,
+        margin_aware,
+    )
+    entered.add(symbol)  # Do not retry confirmed rejection in this session.
+    if order.status == OrderStatus.FILLED:
+        exit_prices = trades.get_exit_prices(symbol, tick.exchange)
+        if exit_prices is None:
+            risk.activate_kill_switch()
+            logger.error(
+                "Filled entry has no usable fill price or exit levels: %s; new entries blocked",
+                symbol,
+            )
+            return
+        stop_loss, target, _ = exit_prices
+        if str(config["strategy"]).strip().lower() == "mcx_goldpetal_orb":
+            logger.debug(
+                "MCX_ORB_GOLDPETAL POSITION OPEN symbol=%s side=%s qty=%s "
+                "entry=%.2f stop_loss=%.2f target=%.2f",
+                symbol,
+                order.side.value,
+                order.quantity,
+                order.price,
+                stop_loss,
+                target,
+            )
+        _log_order(mode, None, order, symbol, 'entry_price=%.2f value=%.2f stop_loss=%.2f target=%.2f funds=%.2f',
+                   order.price, float(order.price) * order.quantity, stop_loss, target, providers.account.get_balance())
+    else:
+        _log_order(mode, None, order, symbol, 'entry_price=%.2f status=%s funds=%.2f',
+                   order.price, order.status.value, providers.account.get_balance())
+
+
 def _process_symbols(
     providers,
     symbols: list[str],
@@ -461,31 +560,11 @@ def _process_symbols(
             if order is not None:
                 if order.status == OrderStatus.FILLED:
                     position = trades.get_position(symbol, tick.exchange)
-                    logger.done(
-                        "%s EXPIRY_EXIT %s filled %s: %s qty=%s "
-                        "expiry=%s exit_price=%.2f pnl=%.2f funds=%.2f",
-                        mode.upper(),
-                        order.side.value,
-                        order.order_id,
-                        symbol,
-                        order.quantity,
-                        expiry_state.expiry,
-                        order.price,
-                        position.realized_pnl,
-                        providers.account.get_balance(),
-                    )
+                    _log_order(mode, 'EXPIRY_EXIT', order, symbol, 'expiry=%s exit_price=%.2f pnl=%.2f funds=%.2f',
+                               expiry_state.expiry, order.price, position.realized_pnl, providers.account.get_balance())
                 else:
-                    _order_logger(order)(
-                        "%s EXPIRY_EXIT %s order %s: %s qty=%s expiry=%s "
-                        "status=%s",
-                        mode.upper(),
-                        order.side.value,
-                        order.order_id,
-                        symbol,
-                        order.quantity,
-                        expiry_state.expiry,
-                        order.status.value,
-                    )
+                    _log_order(mode, 'EXPIRY_EXIT', order, symbol, 'expiry=%s status=%s',
+                               expiry_state.expiry, order.status.value)
                 continue
 
         exit_status_key = (symbol, tick.exchange)
@@ -549,21 +628,8 @@ def _process_symbols(
             order, reason = exit_result
             if order.status == OrderStatus.FILLED:
                 position = trades.get_position(symbol, tick.exchange)
-                logger.done(
-                    "%s %s %s filled %s: %s qty=%s entry_price=%.2f "
-                    "exit_price=%.2f value=%.2f pnl=%.2f funds=%.2f",
-                    mode.upper(),
-                    reason,
-                    order.side.value,
-                    order.order_id,
-                    symbol,
-                    order.quantity,
-                    position.average_price,
-                    order.price,
-                    float(order.price) * order.quantity,
-                    position.realized_pnl,
-                    providers.account.get_balance(),
-                )
+                _log_order(mode, reason, order, symbol, 'entry_price=%.2f exit_price=%.2f value=%.2f pnl=%.2f funds=%.2f',
+                           position.average_price, order.price, float(order.price) * order.quantity, position.realized_pnl, providers.account.get_balance())
                 if _is_swing(config) and not trades.has_active_trade(
                     symbol,
                     tick.exchange,
@@ -576,125 +642,12 @@ def _process_symbols(
                         tick.exchange,
                     )
             else:
-                _order_logger(order)(
-                    "%s %s %s order %s: %s qty=%s exit_price=%.2f status=%s",
-                    mode.upper(),
-                    reason,
-                    order.side.value,
-                    order.order_id,
-                    symbol,
-                    order.quantity,
-                    order.price,
-                    order.status.value,
-                )
+                _log_order(mode, reason, order, symbol, 'exit_price=%.2f status=%s',
+                           order.price, order.status.value)
             continue
 
-        if not allow_entries:
-            continue
-
-        if expiry_state.block_entry:
-            warning_key = (
-                symbol,
-                tick.exchange,
-                expiry_state.reason or "expiry entry block",
-            )
-            if warning_key not in _expiry_warnings_logged:
-                logger.warning(
-                    "Derivative entry blocked for %s: %s expiry=%s cutoff=%s",
-                    symbol,
-                    expiry_state.reason,
-                    expiry_state.expiry,
-                    expiry_state.cutoff,
-                )
-                _expiry_warnings_logged.add(warning_key)
-            continue
-
-        active_trade = trades.has_active_trade(symbol, tick.exchange)
-        already_entered = symbol in entered
-        if active_trade or already_entered:
-            continue
-
-        strategy = strategies.get(symbol)
-        if strategy is None:
-            strategy = _setup_strategy(providers, symbol, config)
-            if strategy is None:
-                continue
-            strategies[symbol] = strategy
-
-        strategy.context.tick = tick
-        signal = strategy.on_tick(tick)
-        if signal is None or signal.signal_type not in {
-            SignalType.BUY,
-            SignalType.SELL,
-        }:
-            continue
-
-        SignalValidator.validate(signal)
-        margin_aware = mode.lower() == "live" and bool(
-            getattr(providers.execution, "uses_broker_margin", False)
-        )
-        if signal.price is None or not risk.can_trade(signal.price, margin_aware):
-            logger.debug(
-                "Order blocked by risk limits: %s price=%s capital=%s kill_switch=%s trade_count=%s",
-                symbol, signal.price, risk.capital, risk.kill_switch, risk.trade_count,
-            )
-            continue
-
-        order = _place_order(
-            trades,
-            risk,
-            signal,
-            position_type,
-            margin_aware,
-        )
-        entered.add(symbol)  # Do not retry confirmed rejection in this session.
-        if order.status == OrderStatus.FILLED:
-            exit_prices = trades.get_exit_prices(symbol, tick.exchange)
-            if exit_prices is None:
-                risk.activate_kill_switch()
-                logger.error(
-                    "Filled entry has no usable fill price or exit levels: %s; new entries blocked",
-                    symbol,
-                )
-                continue
-            stop_loss, target, _ = exit_prices
-            if str(config["strategy"]).strip().lower() == "mcx_goldpetal_orb":
-                logger.debug(
-                    "MCX_ORB_GOLDPETAL POSITION OPEN symbol=%s side=%s qty=%s "
-                    "entry=%.2f stop_loss=%.2f target=%.2f",
-                    symbol,
-                    order.side.value,
-                    order.quantity,
-                    order.price,
-                    stop_loss,
-                    target,
-                )
-            logger.done(
-                "%s %s filled %s: %s qty=%s entry_price=%.2f value=%.2f "
-                "stop_loss=%.2f target=%.2f funds=%.2f",
-                mode.upper(),
-                order.side.value,
-                order.order_id,
-                symbol,
-                order.quantity,
-                order.price,
-                float(order.price) * order.quantity,
-                stop_loss,
-                target,
-                providers.account.get_balance(),
-            )
-        else:
-            _order_logger(order)(
-                "%s %s order %s: %s qty=%s entry_price=%.2f status=%s funds=%.2f",
-                mode.upper(),
-                order.side.value,
-                order.order_id,
-                symbol,
-                order.quantity,
-                order.price,
-                order.status.value,
-                providers.account.get_balance(),
-            )
+        _process_entry(providers, tick, strategies, trades, risk, entered,
+                       position_type, config, expiry_state, allow_entries)
     if heartbeat_due:
         logger.info(
             "SWING heartbeat active=%s %s",
