@@ -155,3 +155,14 @@ def test_validation_messages_and_types(section, key, value, message):
     with pytest.raises(ConfigValidationError) as exc:
         validate_config(config)
     assert str(exc.value) == message
+
+
+
+def test_unknown_strategy_is_rejected():
+    from autotick.main import _new_strategy
+    with pytest.raises(ValueError, match="Unsupported strategy"):
+        _new_strategy({"strategy": "swign"})
+    config = _goldpetal_config()
+    config["strategy"] = "swign"
+    with pytest.raises(ConfigValidationError, match="Unsupported strategy"):
+        validate_config(config)

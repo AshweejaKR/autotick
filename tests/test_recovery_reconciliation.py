@@ -169,3 +169,16 @@ def test_offline_profile_does_not_load_broker_secrets(mode, make_config) -> None
 
     assert recovery.profile["account_id"] == ""
     assert ReportManager.context(config, execution)[2] == "tester"
+
+
+
+@pytest.mark.parametrize("broker_qty, expected", [(103, 3), (2, 2), (-3, 0)])
+def test_reconcile_never_adopts_manual_quantity(make_config, broker_qty, expected):
+    execution = _FakeLiveExecution([], [Position("INFY-EQ", "NSE", broker_qty, 200)], [])
+    trades = TradeManager(execution, RiskManager(make_config()))
+    trades.open_position(Position("INFY-EQ", "NSE", 3, 100))
+    result = trades.reconcile_startup(date(2026, 12, 23))
+    managed = trades.get_position("INFY-EQ", "NSE")
+    assert managed.quantity == expected
+    assert managed.average_price == 100
+    assert "INFY-EQ" in result.blocked_symbols

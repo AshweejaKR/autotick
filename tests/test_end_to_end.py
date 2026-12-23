@@ -59,7 +59,8 @@ def test_paper_restart_recovers_trade_then_writes_report(tmp_path, make_config) 
     assert position.realized_pnl == 25
     assert account.get_balance() == 1_025
 
-    path = tmp_path / "reports" / "simulated_tester_test_paper_trades.csv"
+    path = tmp_path / "reports" / "simulated_tester_simple_paper_trades.csv"
     with path.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 1 and rows[0]["pnl"] == "25.0"
+

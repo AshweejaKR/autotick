@@ -20,7 +20,7 @@ def make_config(tmp_path):
         return {
             "mode": mode,
             "broker": "simulated",
-            "strategy": "test",
+            "strategy": "simple",
             "capital": capital,
             "market": {"exchange": "NSE", "symbols": ["INFY-EQ"]},
             "trade": trade,
@@ -52,3 +52,4 @@ def isolate_runner_log_throttles(monkeypatch):
     monkeypatch.setattr(runner, "_exit_status_last_logged", {})
     monkeypatch.setattr(runner, "_swing_heartbeat_last_logged", None)
     monkeypatch.setattr(runner, "_expiry_warnings_logged", set())
+

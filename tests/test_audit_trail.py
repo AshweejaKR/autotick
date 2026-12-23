@@ -38,7 +38,7 @@ def test_audit_records_order_states_and_recovery(tmp_path, make_config) -> None:
     trades.create_order(Order("ENTRY-1", "INFY-EQ", "NSE", OrderSide.BUY, 5))
     recovery.recover(date(2026, 9, 13))
 
-    path = tmp_path / "reports" / "simulated_tester_test_paper_audit.csv"
+    path = tmp_path / "reports" / "simulated_tester_simple_paper_audit.csv"
     with path.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert [row["status"] for row in rows[:3]] == ["VALIDATED", "SUBMITTED", "FILLED"]
@@ -65,3 +65,4 @@ def test_audit_csv_exact_columns_and_values(make_config, monkeypatch):
         "2026-12-18 09:30:00,EXPIRY_EXIT,TEST-1,INFY-EQ,NSE,BUY,5,FILLED,100,ENTRY,expiry=2026-12-18;cutoff=2026-12-18T15:30:00",
     ]
     assert audit.path.read_bytes() == ("\r\n".join(expected) + "\r\n").encode("utf-8")
+

@@ -166,6 +166,8 @@ def validate_config(config: dict[str, Any]) -> None:
     if not isinstance(strategy, str) or not strategy.strip():
         raise ConfigValidationError("strategy must be a non-empty string")
     strategy_name = strategy.strip().lower()
+    if strategy_name not in {"swing", "mcx_goldpetal_orb", "simple"}:
+        raise ConfigValidationError(f"Unsupported strategy: {strategy}")
 
     market = _mapping(config, "market")
     symbols = _require(market, "symbols", "market")
@@ -404,3 +406,4 @@ def validate_config(config: dict[str, Any]) -> None:
         for value, name in required_flags:
             if value is not True:
                 raise ConfigValidationError(f"{name} must be true in live mode")
+

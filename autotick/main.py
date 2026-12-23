@@ -142,7 +142,13 @@ def _new_strategy(config: dict) -> Strategy:
         return SwingStrategy(config["strategy_config"]["csv_file"])
     if str(config["strategy"]).strip().lower() == "mcx_goldpetal_orb":
         return MCXGoldPetalORBStrategy()
-    return SimpleStrategy()
+    if str(config["strategy"]).strip().lower() == "simple":
+        return SimpleStrategy()
+    raise ValueError(f"Unsupported strategy: {config['strategy']}")
+
+
+class SwingWatchlistError(ValueError):
+    """Watchlist became unavailable during entry strategy setup."""
 
 
 def _setup_strategy(providers, symbol: str, config: dict) -> Strategy | None:
@@ -163,6 +169,10 @@ def _setup_strategy(providers, symbol: str, config: dict) -> Strategy | None:
     strategy.on_market_open()
     try:
         strategy.on_initial_setup()
+    except (OSError, ValueError) as exc:
+        if not _is_swing(config):
+            raise
+        raise SwingWatchlistError(str(exc)) from exc
     except RuntimeError as exc:
         logger.debug("Strategy waiting for %s data: %s", symbol, exc)
         logger.debug("_setup_strategy exit symbol=%s reason=waiting", symbol)
@@ -840,7 +850,7 @@ def _run_realtime(
             logger.debug("_run_realtime new trading day=%s", trading_date)
 
         try:
-            if swing_run and market_open and last_watchlist_date != now.date():
+            if swing_run and swing_watchlist_ready and market_open and last_watchlist_date != now.date():
                 try:
                     _reload_swing_symbols(
                         providers,
@@ -903,13 +913,20 @@ def _run_realtime(
                     position_type,
                     config,
                     engine,
-                    allow_entries,
+                    allow_entries and swing_watchlist_ready,
                 )
                 if swing_run and swing_watchlist_ready:
                     entered.update(_consume_filled_swing_entries(
                         config, trades, risk, persistence, trading_date,
                     ))
                 _save_state(persistence, risk, trading_date)
+        except SwingWatchlistError as exc:
+            swing_watchlist_ready = False
+            strategies = {}
+            risk.activate_kill_switch()
+            logger.error("Swing strategy setup failed; entries disabled, exit monitoring continues: %s", exc)
+            _save_state(persistence, risk, trading_date)
+            continue
         except BrokerError as exc:
             logger.debug("_run_realtime broker error=%s", type(exc).__name__)
             if reconnect is None or state_manager is None:
@@ -1292,3 +1309,4 @@ def main(config_path: str | Path | None = None) -> None:
 
 if __name__ == "__main__":
     main()
+

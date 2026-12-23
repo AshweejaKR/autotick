@@ -167,3 +167,34 @@ def test_swing_heartbeat_is_throttled_and_reuses_ticks(monkeypatch):
         "SOUTHBANK-EQ ltp=47.80 trigger=50.00",
     )
     assert market.get_tick.call_count == 4
+
+
+
+@pytest.mark.parametrize("failure", ["reload", "setup"])
+def test_watchlist_failure_disables_entries_but_continues_exit_loop(monkeypatch, failure):
+    now = datetime(2026, 12, 23, 15, 29, 58, tzinfo=ZoneInfo("Asia/Kolkata"))
+    clock = [now]
+    calendar = CalendarSessionManager()
+    monkeypatch.setattr(calendar, "now", lambda: clock[0])
+    providers = SimpleNamespace(calendar_session=calendar, account=Mock())
+    config = {"strategy": "swing", "engine": {"loop_sleep_s": 2},
+              "session": {"only_market_hours": True}, "market": {"exchange": "NSE"}}
+    reload = Mock(side_effect=ValueError("missing CSV") if failure == "reload" else None)
+    monkeypatch.setattr(main, "_reload_swing_symbols", reload)
+    setup = Mock(side_effect=main.SwingWatchlistError("missing CSV"))
+    monkeypatch.setattr(main, "_setup_strategies", setup)
+    monkeypatch.setattr(main, "_reconcile_orders", Mock())
+    monkeypatch.setattr(main, "_consume_filled_swing_entries", Mock(return_value=set()))
+    monkeypatch.setattr(main, "_remove_closed_swing_symbols", Mock())
+    monkeypatch.setattr(main, "_square_off_if_due", Mock(return_value=False))
+    process = Mock()
+    monkeypatch.setattr(main, "_process_symbols", process)
+    monkeypatch.setattr(main, "_save_state", Mock())
+    monkeypatch.setattr(main, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + timedelta(seconds=seconds)))
+    risk = Mock()
+    main._run_realtime(providers, config, ["INFY-EQ"], Mock(), risk, PositionType.POSITIONAL)
+    risk.activate_kill_switch.assert_called_once()
+    process.assert_called_once()
+    assert process.call_args.args[1] == ["INFY-EQ"]
+    assert process.call_args.args[-1] is False
+    reload.assert_called_once()

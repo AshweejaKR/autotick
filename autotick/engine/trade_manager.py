@@ -607,6 +607,9 @@ class TradeManager:
                     unresolved_orders += 1
                 continue
             if provider_order.status == current.status:
+                if self._filled_quantity(provider_order) > self._filled_quantity(current):
+                    self._apply_provider_order(current, provider_order)
+                    changed_orders += 1
                 continue
             if provider_order.status in self._TRANSITIONS.get(current.status, set()):
                 self._apply_provider_order(current, provider_order)
@@ -631,6 +634,7 @@ class TradeManager:
         unknown_position_keys = set(provider_positions) - managed_keys
         unknown_positions = len(unknown_position_keys)
         closed_positions = 0
+        mismatched_symbols = set()
         for key in managed_keys:
             saved = self._positions[key]
             provider_position = provider_positions.get(key)
@@ -638,12 +642,23 @@ class TradeManager:
                 self.close_position(*key)
                 closed_positions += 1
                 continue
+            if provider_position.quantity != saved.quantity or provider_position.position_type != saved.position_type:
+                mismatched_symbols.add(saved.symbol)
+                logger.warning("Managed position differs from broker symbol=%s managed=%s broker=%s; never adopting extra shares",
+                               saved.symbol, saved.quantity, provider_position.quantity)
+            if saved.quantity * provider_position.quantity <= 0 or saved.position_type != provider_position.position_type:
+                self.close_position(*key)
+                closed_positions += 1
+                continue
+            quantity = min(abs(saved.quantity), abs(provider_position.quantity))
+            if saved.quantity < 0:
+                quantity = -quantity
             status = (
                 PositionStatus.EXIT_PENDING
                 if saved.status == PositionStatus.EXIT_PENDING
                 else PositionStatus.OPEN
             )
-            self._positions[key] = replace(provider_position, status=status)
+            self._positions[key] = replace(saved, quantity=quantity, status=status)
 
         broker_trades = [
             trade
@@ -670,7 +685,8 @@ class TradeManager:
             unknown_positions=unknown_positions,
             unresolved_orders=unresolved_orders,
             blocked_symbols=frozenset(
-                blocked_order_symbols
+                blocked_order_symbols | mismatched_symbols
                 | {symbol for symbol, _ in unknown_position_keys}
             ),
         )
+
