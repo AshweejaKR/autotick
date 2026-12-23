@@ -762,6 +762,7 @@ def _run_realtime(
     reconnect: ReconnectManager | None = None,
     stop_event: Event | None = None,
     engine: TradingEngine | None = None,
+    swing_watchlist_ready: bool = True,
 ) -> date:
     strategies: dict[str, Strategy] | None = None
     blocked = set(recovery.blocked_symbols) if recovery else set()
@@ -848,9 +849,12 @@ def _run_realtime(
                         trades,
                         now.date(),
                     )
-                except ValueError as exc:
+                except (OSError, ValueError) as exc:
+                    swing_watchlist_ready = False
+                    risk.activate_kill_switch()
                     logger.error(
-                        "Swing watchlist reload rejected; keeping current list: %s",
+                        "Swing watchlist reload rejected; new entries disabled and "
+                        "current symbols kept: %s",
                         exc,
                     )
                 else:
@@ -859,7 +863,11 @@ def _run_realtime(
 
             if strategies is None:
                 logger.debug("_run_realtime setting up strategies")
-                strategies = _setup_strategies(providers, symbols, config)
+                strategies = (
+                    {}
+                    if swing_run and not swing_watchlist_ready
+                    else _setup_strategies(providers, symbols, config)
+                )
                 logger.debug("_run_realtime strategies ready=%s", sorted(strategies))
 
             if not config["session"]["only_market_hours"] or market_open:
@@ -867,7 +875,7 @@ def _run_realtime(
                 logger.debug("_run_realtime balance=%s", balance)
                 risk.update(balance)
                 _reconcile_orders(trades, entered)
-                if swing_run:
+                if swing_run and swing_watchlist_ready:
                     entered.update(_consume_filled_swing_entries(
                         config, trades, risk, persistence, trading_date,
                     ))
@@ -896,7 +904,7 @@ def _run_realtime(
                     engine,
                     allow_entries,
                 )
-                if swing_run:
+                if swing_run and swing_watchlist_ready:
                     entered.update(_consume_filled_swing_entries(
                         config, trades, risk, persistence, trading_date,
                     ))
@@ -933,9 +941,10 @@ def _run_realtime(
                     trades,
                     config["market"]["exchange"],
                 )
-                entered.update(_consume_filled_swing_entries(
-                    config, trades, risk, persistence, trading_date,
-                ))
+                if swing_watchlist_ready:
+                    entered.update(_consume_filled_swing_entries(
+                        config, trades, risk, persistence, trading_date,
+                    ))
             _save_state(persistence, risk, trading_date)
             logger.debug(
                 "_run_realtime recovery completed blocked=%s entered=%s",
@@ -1043,10 +1052,22 @@ def _run_providers(
     stop_event: Event | None = None,
 ) -> None:
     mode = config["mode"].lower()
-    symbols = _configured_symbols(config, import_pending=True)
-    logger.debug("_run_providers entry mode=%s symbols=%s", mode, symbols)
     risk = RiskManager(config)
     trades = TradeManager(providers.execution, risk)
+    swing_watchlist_ready = True
+    try:
+        symbols = _configured_symbols(config, import_pending=True)
+    except (OSError, ValueError) as exc:
+        if not _is_swing(config):
+            raise
+        symbols = []
+        swing_watchlist_ready = False
+        logger.critical(
+            "Swing watchlist unavailable at startup: %s; new entries disabled. "
+            "Recovery and exit monitoring will continue; restore the CSV and restart.",
+            exc,
+        )
+    logger.debug("_run_providers entry mode=%s symbols=%s", mode, symbols)
     dispatcher = EventDispatcher()
     dispatcher.register(EventType.SIGNAL, lambda event: SignalValidator.validate(event.data))
     engine = TradingEngine(
@@ -1158,8 +1179,14 @@ def _run_providers(
             if recovered_symbols:
                 providers.market_data.subscribe(recovered_symbols)
                 symbols[:] = sorted(set(symbols) | set(recovered_symbols))
+        if not swing_watchlist_ready:
+            risk.activate_kill_switch()
+            logger.warning(
+                "Swing entries remain disabled for this run; recovered positions "
+                "stay subscribed for exit protection"
+            )
         persistence_ready = persistence is not None
-        if _is_swing(config):
+        if _is_swing(config) and swing_watchlist_ready:
             _consume_filled_swing_entries(
                 config, trades, risk, persistence, runtime_date,
             )
@@ -1190,6 +1217,7 @@ def _run_providers(
                 reconnect,
                 stop_event,
                 engine,
+                swing_watchlist_ready,
             )
     finally:
         logger.debug("_run_providers shutdown entry runtime_date=%s", runtime_date)

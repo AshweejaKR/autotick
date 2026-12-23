@@ -80,6 +80,9 @@ The empty header-only template cannot trigger entries.
 - Live removes a managed BUY only after fully filled, state durably saved and
   an active position exists; rejected/partial/pending rows stay. Active trades
   remain monitored independently. Paper/Backtest/Replay do not consume Live rows.
+- If the master CSV is missing or invalid at startup, Swing entries are disabled
+  for that run, but saved/reconciled positions stay subscribed and protected by
+  exit monitoring. Restore the CSV and restart before allowing new entries.
 - Use one runner per master CSV. Do not edit it while running; imports wait for
   restart. If a write fails or a position closed externally, review retained rows.
 - Windows watchlist builder: run

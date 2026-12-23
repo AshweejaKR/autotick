@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
 import autotick.main as main_module
 import autotick.strategy.swing_strategy as swing_module
 from autotick.engine.market_session import CalendarSessionManager
+from autotick.engine.risk_manager import RiskManager
+from autotick.engine.trade_manager import TradeManager
 from autotick.models.market import MarketTick
+from autotick.models.order import Order, OrderSide
+from autotick.models.position import PositionStatus
 from autotick.models.signal import SignalType
+from autotick.persistence.recovery import RecoveryManager
 from autotick.providers.brokers.simulated import (
     SimulatedAccountProvider,
     SimulatedExecutionProvider,
@@ -169,6 +176,76 @@ def test_startup_imports_but_daily_reload_and_strategy_setup_do_not(tmp_path, ma
         assert later.exists()
         assert load_swing_watchlist(path) == {"INFY-EQ": 100}
         return calendar.now().date()
+
+    monkeypatch.setattr(main_module, "_run_realtime", realtime)
+    main_module._run_providers(providers, config)
+
+
+@pytest.mark.parametrize("watchlist_state", ["missing", "invalid"])
+def test_unavailable_watchlist_recovers_position_and_keeps_stop_loss(
+    tmp_path, make_config, monkeypatch, watchlist_state
+):
+    path = _csv(tmp_path, "swing_watchlist.csv", "INFY-EQ,100\n")
+    config = make_config(mode="paper")
+    config.update({
+        "strategy": "swing",
+        "strategy_config": {"csv_file": str(path)},
+        "engine": {"loop_sleep_s": 1},
+        "reconnect": {"enabled": False},
+        "session": {
+            "schedule_type": "ALWAYS_OPEN",
+            "timezone": "Asia/Kolkata",
+            "only_market_hours": False,
+        },
+    })
+    config["persistence"]["enabled"] = True
+    now = datetime(2026, 12, 23, 10, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
+
+    seed_session = SimulatedSession()
+    seed_market = SimulatedMarketDataProvider(seed_session)
+    seed_market.set_tick(MarketTick("INFY-EQ", "NSE", 100, 1, now))
+    seed_account = SimulatedAccountProvider(seed_session, config["capital"])
+    seed_execution = SimulatedExecutionProvider(seed_session)
+    seed_risk = RiskManager(config)
+    seed_trades = TradeManager(seed_execution, seed_risk)
+    seed_trades.create_order(
+        Order("ENTRY-1", "INFY-EQ", "NSE", OrderSide.BUY, 1)
+    )
+    seed_recovery = RecoveryManager(
+        config, seed_trades, seed_risk, seed_account, seed_execution
+    )
+    assert seed_recovery.save(now.date(), now) is True
+
+    if watchlist_state == "missing":
+        path.unlink()
+    else:
+        path.write_text("symbol,price\nINFY-EQ,100\n", encoding="utf-8")
+
+    session = SimulatedSession()
+    market = SimulatedMarketDataProvider(session)
+    account = SimulatedAccountProvider(session, config["capital"])
+    execution = SimulatedExecutionProvider(session)
+    calendar = CalendarSessionManager(config["session"])
+    monkeypatch.setattr(calendar, "now", lambda: now)
+    providers = ProviderBundle(market, account, execution, calendar)
+
+    def realtime(
+        providers, config, symbols, trades, risk, position_type, recovery, *args
+    ):
+        assert symbols == ["INFY-EQ"]
+        assert recovery.recovered is True
+        assert risk.kill_switch is True
+        position = trades.get_position("INFY-EQ", "NSE")
+        assert position is not None and position.status == PositionStatus.OPEN
+
+        providers.market_data.set_tick(
+            MarketTick("INFY-EQ", "NSE", 90, 1, now)
+        )
+        order, reason = trades.monitor_exit("INFY-EQ", "NSE", 90)
+        assert reason == "STOP_LOSS"
+        assert order is not None
+        assert trades.get_position("INFY-EQ", "NSE").status == PositionStatus.CLOSED
+        return now.date()
 
     monkeypatch.setattr(main_module, "_run_realtime", realtime)
     main_module._run_providers(providers, config)
