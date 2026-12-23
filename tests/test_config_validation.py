@@ -166,3 +166,12 @@ def test_unknown_strategy_is_rejected():
     config["strategy"] = "swign"
     with pytest.raises(ConfigValidationError, match="Unsupported strategy"):
         validate_config(config)
+
+def test_weekly_schedule_no_longer_supported():
+    from autotick.engine.market_session import CalendarSessionManager
+    config = _goldpetal_config()
+    config["session"]["schedule_type"] = "WEEKLY"
+    with pytest.raises(ConfigValidationError, match="schedule_type"):
+        validate_config(config)
+    with pytest.raises(ValueError, match="schedule type"):
+        CalendarSessionManager(config["session"])

@@ -11,21 +11,18 @@ class CalendarSessionManager:
     """Provide one configured market clock for one exchange per run."""
 
     _DAYS = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
-    _WEEK_SECONDS = 7 * 24 * 60 * 60
 
     def __init__(self, session_config: dict | None = None) -> None:
         config = session_config or {}
         self._timezone = ZoneInfo(config.get("timezone", "Asia/Kolkata"))
         self._schedule_type = str(config.get("schedule_type", "DAILY")).upper()
-        if self._schedule_type not in {"DAILY", "WEEKLY", "ALWAYS_OPEN"}:
+        if self._schedule_type not in {"DAILY", "ALWAYS_OPEN"}:
             raise ValueError(f"Unsupported schedule type: {self._schedule_type}")
 
         self._closed_dates = {
             date.fromisoformat(value) for value in config.get("closed_dates", [])
         }
         self._market_start = self._market_end = self._square_off = None
-        self._week_start = self._week_end = None
-        self._break_start = self._break_end = None
 
         if self._schedule_type == "DAILY":
             self._trading_days = {
@@ -39,17 +36,6 @@ class CalendarSessionManager:
                 if config.get("square_off_time") is not None
                 else None
             )
-        elif self._schedule_type == "WEEKLY":
-            self._week_start = self._week_position(
-                config["week_start_day"], self._parse_time(config["week_start_time"])
-            )
-            self._week_end = self._week_position(
-                config["week_end_day"], self._parse_time(config["week_end_time"])
-            )
-            if config.get("daily_break_start") is not None:
-                self._break_start = self._parse_time(config["daily_break_start"])
-                self._break_end = self._parse_time(config["daily_break_end"])
-
         self._replay_speed = float(config.get("replay_speed", 1.0))
         if self._replay_speed <= 0:
             raise ValueError("replay_speed must be greater than zero")
@@ -103,15 +89,7 @@ class CalendarSessionManager:
             return True
         if current.date() in self._closed_dates:
             return False
-        if self._schedule_type == "DAILY":
-            return current.weekday() in self._trading_days
-
-        day_start = current.weekday() * 86400
-        day_end = day_start + 86399
-        return any(
-            max(day_start, start) <= min(day_end, end)
-            for start, end in self._weekly_ranges()
-        )
+        return current.weekday() in self._trading_days
 
     def is_market_open(self, value: datetime | None = None) -> bool:
         """Return True when the timestamp is inside the configured schedule."""
@@ -120,19 +98,8 @@ class CalendarSessionManager:
             return True
         if current.date() in self._closed_dates:
             return False
-        if self._schedule_type == "DAILY":
-            return (
-                current.weekday() in self._trading_days
-                and self._market_start <= current.time() <= self._market_end
-            )
-
-        position = current.weekday() * 86400 + current.hour * 3600 + current.minute * 60
-        weekly_open = any(start <= position <= end for start, end in self._weekly_ranges())
-        in_break = (
-            self._break_start is not None
-            and self._time_in_range(current.time(), self._break_start, self._break_end)
-        )
-        return weekly_open and not in_break
+        return (current.weekday() in self._trading_days
+                and self._market_start <= current.time() <= self._market_end)
 
     def daily_market_end(self, value: datetime | None = None) -> datetime | None:
         """Return today's configured close, or None for non-DAILY schedules."""
@@ -177,22 +144,6 @@ class CalendarSessionManager:
             and current.time() >= self._square_off
         )
 
-    def _weekly_ranges(self) -> list[tuple[int, int]]:
-        if self._week_start <= self._week_end:
-            return [(self._week_start, self._week_end)]
-        return [(self._week_start, self._WEEK_SECONDS - 1), (0, self._week_end)]
-
-    @classmethod
-    def _week_position(cls, day: str, value: time) -> int:
-        return cls._DAYS[day.upper()] * 86400 + value.hour * 3600 + value.minute * 60
-
-    @staticmethod
-    def _time_in_range(value: time, start: time, end: time) -> bool:
-        if start <= end:
-            return start <= value < end
-        return value >= start or value < end
-
     @staticmethod
     def _parse_time(value: str) -> time:
         return datetime.strptime(value, "%H:%M").time()
-

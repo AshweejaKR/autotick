@@ -19,7 +19,7 @@ _VALID_MODES = {"live", "paper", "backtest", "replay"}
 _VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 _VALID_POSITION_TYPES = {"INTRADAY", "POSITIONAL"}
 _VALID_ATR_INTERVALS = {"15m", "1d"}
-_VALID_SCHEDULE_TYPES = {"DAILY", "WEEKLY", "ALWAYS_OPEN"}
+_VALID_SCHEDULE_TYPES = {"DAILY", "ALWAYS_OPEN"}
 _VALID_DAYS = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
 
 
@@ -123,26 +123,6 @@ def _validate_session(session: dict[str, Any], position_type: str) -> None:
             raise ConfigValidationError("session.market_start must be before session.market_end")
         if square_off is not None and not market_start <= square_off <= market_end:
             raise ConfigValidationError("session.square_off_time must be inside market hours")
-
-    if schedule_type == "WEEKLY":
-        start_day = _day(_require(session, "week_start_day", "session"), "session.week_start_day")
-        end_day = _day(_require(session, "week_end_day", "session"), "session.week_end_day")
-        start_time = _hhmm(_require(session, "week_start_time", "session"), "session.week_start_time")
-        end_time = _hhmm(_require(session, "week_end_time", "session"), "session.week_end_time")
-        if start_day == end_day and start_time == end_time:
-            raise ConfigValidationError("weekly session start and end must differ")
-
-        break_start = session.get("daily_break_start")
-        break_end = session.get("daily_break_end")
-        if (break_start is None) != (break_end is None):
-            raise ConfigValidationError(
-                "session.daily_break_start and session.daily_break_end must be set together"
-            )
-        if break_start is not None:
-            parsed_start = _hhmm(break_start, "session.daily_break_start")
-            parsed_end = _hhmm(break_end, "session.daily_break_end")
-            if parsed_start == parsed_end:
-                raise ConfigValidationError("daily break start and end must differ")
 
     _boolean(_require(session, "only_market_hours", "session"), "session.only_market_hours")
     startup_wait_minutes = session.get("startup_wait_minutes", 30)
